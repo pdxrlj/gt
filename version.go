@@ -12,5 +12,9 @@ var SourceDir string
 // Commit 由构建脚本注入当前 git commit，用于启动时检查是否有新版本。
 var Commit string
 
+// CommitTime 由构建脚本注入当前 commit 的提交时间（RFC3339），
+// 用于规避 GitHub API 缓存延迟造成的误报：本地提交比 API 返回的更新时不提示。
+var CommitTime string
+
 // checkURL 是版本检查接口，返回最新 commit 信息。
 const checkURL = "https://api.github.com/repos/pdxrlj/gt_template/commits/master"

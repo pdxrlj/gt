@@ -108,9 +108,34 @@ func fetchUpdate() (*UpdateNotice, bool) {
 		RemoteSHA:  commit.SHA,
 		RemoteDate: commit.Commit.Committer.Date,
 		CurrentSHA: Commit,
-		Available:  !strings.HasPrefix(commit.SHA, Commit) && !strings.HasPrefix(Commit, commit.SHA),
+		Available:  false,
 	}
+	if strings.HasPrefix(commit.SHA, Commit) || strings.HasPrefix(Commit, commit.SHA) {
+		return notice, true
+	}
+	// GitHub API 有 CDN 缓存，刚推送完可能拿到旧 commit。
+	// 用构建时注入的提交时间兜底：本地更新就不提示，避免刚升级完反而收到升级提示。
+	if localAfterRemote(CommitTime, commit.Commit.Committer.Date) {
+		return notice, true
+	}
+	notice.Available = true
 	return notice, true
+}
+
+// localAfterRemote 比较本地与远端提交时间，仅当两者都能解析时才判断。
+func localAfterRemote(local, remote string) bool {
+	if local == "" || remote == "" {
+		return false
+	}
+	l, err := time.Parse(time.RFC3339, local)
+	if err != nil {
+		return false
+	}
+	r, err := time.Parse(time.RFC3339, remote)
+	if err != nil {
+		return false
+	}
+	return l.After(r)
 }
 
 // FormatNotice 返回给终端的升级提示。
