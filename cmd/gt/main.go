@@ -222,6 +222,7 @@ func devProject(args []string) {
 	flags := flag.NewFlagSet("dev", flag.ContinueOnError)
 	path := flags.String("p", "", "项目目录（默认当前目录）")
 	watch := flags.Bool("watch", false, "源码变化时自动重启服务")
+	mainPkg := flags.String("main", "", "入口包，如 ./cmd/app（默认自动识别）")
 	// -- 之后的参数原样透传给 go run . 启动的程序。
 	passThrough := splitAtDoubleDash(args)
 	if err := flags.Parse(passThrough.flags); err != nil {
@@ -234,6 +235,7 @@ func devProject(args []string) {
 
 	if err := gt.Dev(gt.DevOptions{
 		Path:  *path,
+		Main:  *mainPkg,
 		Watch: *watch,
 		Args:  passThrough.args,
 	}); err != nil {
@@ -383,7 +385,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "用法:")
 	fmt.Fprintln(w, "  gt new [-o 目录] [-module 路径] [-tidy=false] <项目名>")
-	fmt.Fprintln(w, "  gt dev [-p 项目目录] [-watch] [-- 程序参数]")
+	fmt.Fprintln(w, "  gt dev [-p 项目目录] [-main 入口包] [-watch] [-- 程序参数]")
 	fmt.Fprintln(w, "  gt migrate [-p 项目目录] [-dry-run] [-no-backup]")
 	fmt.Fprintln(w, "  gt update [-p 项目目录] [-templates] [-dry-run] [-force] [-no-backup]")
 	fmt.Fprintln(w, "  gt upgrade [-from 源码目录]")

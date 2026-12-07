@@ -17,6 +17,7 @@ import (
 // DevOptions 描述一次 gt dev 的行为。
 type DevOptions struct {
 	Path  string   // 项目目录，默认当前目录
+	Main  string   // 入口包，如 ./cmd/app；为空时自动识别
 	Watch bool     // 源码变化时是否自动重启
 	Args  []string // 透传给程序的参数
 }
@@ -38,20 +39,54 @@ func Dev(opts DevOptions) error {
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		return fmt.Errorf("%s 不是 Go 项目（缺少 go.mod）", root)
 	}
-	if _, err := os.Stat(filepath.Join(root, "main.go")); err != nil {
-		return fmt.Errorf("%s 缺少 main.go，无法启动服务", root)
+	target := opts.Main
+	if target == "" {
+		var err error
+		target, err = devTarget(root)
+		if err != nil {
+			return err
+		}
 	}
 
 	if !opts.Watch {
-		cmd := startDev(root, opts.Args)
+		cmd := startDev(root, target, opts.Args)
 		return waitDev(cmd)
 	}
-	return watchDev(root, opts.Args)
+	return watchDev(root, target, opts.Args)
 }
 
-// startDev 启动 go run .，标准输入输出直接继承终端。
-func startDev(root string, args []string) *exec.Cmd {
-	argv := append([]string{"run", "."}, args...)
+// devTarget 找到 go run 的目标包：兼容根目录 main.go 的旧结构，
+// 以及 cmd/<名字>/main.go 的分层结构（唯一时自动选择）。
+func devTarget(root string) (string, error) {
+	if _, err := os.Stat(filepath.Join(root, "main.go")); err == nil {
+		return ".", nil
+	}
+
+	cmdRoot := filepath.Join(root, "cmd")
+	entries, err := os.ReadDir(cmdRoot)
+	if err == nil {
+		var targets []string
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(cmdRoot, e.Name(), "main.go")); err == nil {
+				targets = append(targets, e.Name())
+			}
+		}
+		if len(targets) == 1 {
+			return "./cmd/" + targets[0], nil
+		}
+		if len(targets) > 1 {
+			return "", fmt.Errorf("%s 有多个命令入口 %v，请用 -main 指定", root, targets)
+		}
+	}
+	return "", fmt.Errorf("%s 缺少 main.go（已检查根目录与 cmd/ 子目录）", root)
+}
+
+// startDev 启动 go run <target>，标准输入输出直接继承终端。
+func startDev(root, target string, args []string) *exec.Cmd {
+	argv := append([]string{"run", target}, args...)
 	cmd := exec.Command("go", argv...)
 	cmd.Dir = root
 	cmd.Env = os.Environ()
@@ -85,13 +120,13 @@ func waitDev(cmd *exec.Cmd) error {
 }
 
 // watchDev 监控源码变化，变化后自动重启服务。
-func watchDev(root string, args []string) error {
+func watchDev(root, target string, args []string) error {
 	snapshot, err := scanSources(root)
 	if err != nil {
 		return err
 	}
 
-	cmd := startDev(root, args)
+	cmd := startDev(root, target, args)
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
@@ -121,7 +156,7 @@ func watchDev(root string, args []string) error {
 				fmt.Fprintln(os.Stderr, "\n[gt dev] 检测到源码变化，重启服务...")
 				stopDev(cmd)
 				<-done
-				cmd = startDev(root, args)
+				cmd = startDev(root, target, args)
 				done = make(chan error, 1)
 				go func(c *exec.Cmd, ch chan error) { ch <- c.Wait() }(cmd, done)
 			}

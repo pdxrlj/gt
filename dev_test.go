@@ -25,6 +25,50 @@ func TestDevRejectsMissingMain(t *testing.T) {
 	}
 }
 
+func TestDevTarget(t *testing.T) {
+	t.Run("旧结构根目录入口", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := devTarget(dir)
+		if err != nil || got != "." {
+			t.Fatalf("target=%q err=%v", got, err)
+		}
+	})
+
+	t.Run("新结构 cmd/app 入口", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "cmd", "app", "main.go")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("package main"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := devTarget(dir)
+		if err != nil || got != "./cmd/app" {
+			t.Fatalf("target=%q err=%v", got, err)
+		}
+	})
+
+	t.Run("多个入口需显式指定", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, name := range []string{"app", "worker"} {
+			path := filepath.Join(dir, "cmd", name, "main.go")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("package main"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := devTarget(dir); err == nil || !strings.Contains(err.Error(), "-main") {
+			t.Fatalf("err=%v", err)
+		}
+	})
+}
+
 func TestScanSources(t *testing.T) {
 	dir := t.TempDir()
 	files := []string{
