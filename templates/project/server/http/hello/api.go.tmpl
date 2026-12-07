@@ -1,0 +1,18 @@
+package hello
+
+import "{{.Module}}/framework/httpx"
+
+// API 只负责路由声明，业务逻辑放在 Handler/Service。
+type API struct {
+	handler *Handler
+}
+
+// NewAPI 由上层注入 Service，便于替换实现与编写测试。
+func NewAPI(service *Service) *API {
+	return &API{handler: NewHandler(service)}
+}
+
+func (a *API) RegisterRoutes(group *httpx.BaseRouter) {
+	group.GET("/hello", a.handler.Hello)
+	group.POST("/hello", a.handler.Create)
+}

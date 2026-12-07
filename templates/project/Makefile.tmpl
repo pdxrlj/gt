@@ -1,0 +1,23 @@
+.PHONY: build run test cover fmt vet tidy
+
+build:
+	go build -o {{.Name}} .
+
+run:
+	go run .
+
+test:
+	go test ./...
+
+cover:
+	go test -coverprofile=coverage.out ./...
+	go tool cover -func=coverage.out
+
+fmt:
+	gofmt -w .
+
+vet:
+	go vet ./...
+
+tidy:
+	go mod tidy

@@ -1,0 +1,80 @@
+package hello
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"{{.Module}}/framework/httpx"
+)
+
+// newTestRouter 组装一份与线上结构一致的路由，测试不依赖网络端口。
+func newTestRouter() *httpx.Base {
+	router := httpx.New()
+	NewAPI(NewService()).RegisterRoutes(router.GROUP("/api/v1", nil))
+	return router
+}
+
+func do(t *testing.T, router *httpx.Base, method, target, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	var req *http.Request
+	if body == "" {
+		req = httptest.NewRequest(method, target, nil)
+	} else {
+		req = httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) httpx.Response[T] {
+	t.Helper()
+	var env httpx.Response[T]
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode body %q: %v", rec.Body.String(), err)
+	}
+	return env
+}
+
+func TestHelloSuccess(t *testing.T) {
+	rec := do(t, newTestRouter(), http.MethodGet, "/api/v1/hello?name=gt", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("http status = %d, want 200", rec.Code)
+	}
+	env := decode[HelloResponse](t, rec)
+	if env.Code != http.StatusOK || env.Data.Message != "hello, gt" {
+		t.Fatalf("envelope = %+v", env)
+	}
+}
+
+func TestHelloValidationFailed(t *testing.T) {
+	rec := do(t, newTestRouter(), http.MethodGet, "/api/v1/hello", "")
+
+	env := decode[HelloResponse](t, rec)
+	if env.Code != http.StatusBadRequest || !strings.Contains(env.Msg, "姓名不能为空") {
+		t.Fatalf("envelope = %+v", env)
+	}
+}
+
+func TestCreateSuccess(t *testing.T) {
+	rec := do(t, newTestRouter(), http.MethodPost, "/api/v1/hello", `{"name":"workbuddy"}`)
+
+	env := decode[HelloResponse](t, rec)
+	if env.Code != http.StatusCreated || env.Data.Message != "created, workbuddy" {
+		t.Fatalf("envelope = %+v", env)
+	}
+}
+
+func TestCreateBusinessError(t *testing.T) {
+	rec := do(t, newTestRouter(), http.MethodPost, "/api/v1/hello", `{"name":"taken"}`)
+
+	env := decode[HelloResponse](t, rec)
+	if env.Code != http.StatusConflict || env.Msg != "名称已被占用" {
+		t.Fatalf("envelope = %+v", env)
+	}
+}

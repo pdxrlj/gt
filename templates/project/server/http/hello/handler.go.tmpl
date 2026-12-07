@@ -1,0 +1,40 @@
+package hello
+
+import (
+	"{{.Module}}/framework/httpx"
+	"{{.Module}}/framework/logx"
+)
+
+type Handler struct {
+	service *Service
+}
+
+func NewHandler(service *Service) *Handler {
+	return &Handler{service: service}
+}
+
+// Hello 演示 query 参数绑定、链式业务事件日志与统一成功响应。
+func (h *Handler) Hello(ctx *httpx.Context, r HelloRequest) (*httpx.Response[HelloResponse], error) {
+	data, err := h.service.Greet(ctx.ReqContext(), r.Name)
+	if err != nil {
+		// 直接返回未知错误：框架对外统一 500，原始错误只写进日志的 err 字段。
+		return nil, err
+	}
+	ctx.Logger("hello").Event(logx.Event("hello.greeted"), "生成问候").Str("name", r.Name).Info()
+	return httpx.OK(data), nil
+}
+
+// Create 演示 JSON 绑定、业务错误与自定义业务状态码。
+func (h *Handler) Create(ctx *httpx.Context, r CreateRequest) (*httpx.Response[HelloResponse], error) {
+	if r.Name == "taken" {
+		// 业务错误：对外只暴露业务码与提示。
+		return nil, httpx.ErrConflict("名称已被占用")
+	}
+	data, err := h.service.Create(ctx.ReqContext(), r.Name)
+	if err != nil {
+		// Wrap 保留原始错误用于日志，对外只返回提示。
+		return nil, httpx.Wrap(err, 500, "创建失败")
+	}
+	ctx.Log("hello", logx.Event("hello.created"), "创建问候").Str("name", r.Name).Info()
+	return httpx.Created(data), nil
+}

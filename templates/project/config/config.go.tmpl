@@ -1,0 +1,45 @@
+package config
+
+import (
+	"net"
+	"strconv"
+
+	gtconfig "{{.Module}}/framework/config"
+)
+
+// Config 业务配置。字段使用 config tag，与框架解码规则一致。
+type Config struct {
+	App struct {
+		Name string `config:"name"`
+		Host string `config:"host"`
+		Port int    `config:"port"`
+	} `config:"app"`
+	Log struct {
+		Level  string `config:"level"`
+		Format string `config:"format"`
+	} `config:"log"`
+}
+
+// Addr 返回监听地址；host 为空时监听所有网卡。
+func (c Config) Addr() string {
+	return net.JoinHostPort(c.App.Host, strconv.Itoa(c.App.Port))
+}
+
+// Load 按顺序加载 config/app.base.yaml、config/app.local.yaml 与 .env，
+// 后加载的文件覆盖先加载的文件；local.yaml 与 .env 可缺省。
+// .env 优先级最高，会覆盖系统环境变量与 YAML 中写死的值。
+func Load() (Config, error) {
+	var cfg Config
+	err := gtconfig.Load(&cfg,
+		gtconfig.WithDir("config"),
+		gtconfig.WithPrefix("app."),
+		gtconfig.WithSuffix(".yaml"),
+		gtconfig.WithNames("base", "local"),
+		gtconfig.WithEnvFiles(".env"),
+		gtconfig.WithAllowMissing(true),
+	)
+	if err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
