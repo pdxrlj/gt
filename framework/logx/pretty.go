@@ -5,40 +5,35 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// DefaultTimeFormat 是默认的时间格式：年月日 时分秒。
-// 需要毫秒时用 "2006-01-02 15:04:05.000"。
-const DefaultTimeFormat = "2006-01-02 15:04:05"
+// DefaultTimeFormat 是默认的时间格式：年月日 时分秒.毫秒。
+const DefaultTimeFormat = "2006-01-02 15:04:05.000"
 
 const (
 	colorReset = "\x1b[0m"
-	colorDebug = "\x1b[90m" // 灰
-	colorInfo  = "\x1b[36m" // 青
-	colorWarn  = "\x1b[33m" // 黄
-	colorError = "\x1b[31m" // 红
+	colorDim   = "\x1b[2m"
+	colorGray  = "\x1b[90m"
+	colorWhite = "\x1b[97m"
+	colorCyan  = "\x1b[36m"
+	colorRed   = "\x1b[31m"
+	// 级别色块：黑字彩底，比单纯改字色更醒目。
+	badgeDebug = "\x1b[90mDEBUG\x1b[0m"
+	badgeInfo  = "\x1b[30;46m INFO \x1b[0m"
+	badgeWarn  = "\x1b[30;43m WARN \x1b[0m"
+	badgeError = "\x1b[97;41m ERROR \x1b[0m"
 )
 
-var (
-	// slog TextHandler 的固定前缀：time=<RFC3339> level=<LEVEL>
-	prefixRe   = regexp.MustCompile(`^(time=\S+)\s+level=(DEBUG|INFO|WARN|ERROR)(\s+)`)
-	levelColor = map[string]string{
-		"DEBUG": colorDebug,
-		"INFO":  colorInfo,
-		"WARN":  colorWarn,
-		"ERROR": colorError,
-	}
-)
-
-// prettyWriter 在 slog 的文本输出上做两处美化，不改变字段结构：
-//   - 时间由 RFC3339 改为可读的 "2006-01-02 15:04:05"
-//   - 级别补齐到 5 字符并按级别着色，INFO 用青色做轻度高亮
+// prettyWriter 把 slog 的 text 输出重新排版成两行：
 //
-// 按行缓冲，保证一条日志的替换是原子的，不会和其它 goroutine 的输出交错。
+//	2026-12-07 17:29:23.123   INFO   项目启动
+//	  └─ app=raffle_admin  module=main  event=init  caller=main.go:29
+//
+// 主信息与字段分离，字段多时也不会糊成一片。按行缓冲保证并发写入不交错。
 type prettyWriter struct {
 	out        io.Writer
 	timeFormat string
@@ -65,16 +60,21 @@ func newPrettyWriter(out io.Writer, timeFormat, color string) io.Writer {
 	return w
 }
 
+// isTerminal 除了检查文件类型，还识别 Windows Terminal / VS Code / ConEmu
+// 等通过环境变量标记的终端，避免它们被误判为管道。
 func isTerminal(w io.Writer) bool {
+	if os.Getenv("WT_SESSION") != "" || os.Getenv("ANSICON") != "" || os.Getenv("ConEmuANSI") == "ON" {
+		return true
+	}
 	f, ok := w.(*os.File)
 	if !ok {
 		return false
 	}
-	fi, err := f.Stat()
+	info, err := f.Stat()
 	if err != nil {
 		return false
 	}
-	return fi.Mode()&os.ModeCharDevice != 0
+	return info.Mode()&os.ModeCharDevice != 0
 }
 
 func (p *prettyWriter) Write(b []byte) (int, error) {
@@ -97,30 +97,143 @@ func (p *prettyWriter) Write(b []byte) (int, error) {
 	return n, nil
 }
 
+// logLine 是从 slog text 输出解析出的结构化字段。
+type logLine struct {
+	time   string
+	level  string
+	msg    string
+	fields []logField
+}
+
+// logField 的 value 已去掉 slog 为含空格字符串加的引号。
+type logField struct {
+	key   string
+	value string
+}
+
 func (p *prettyWriter) formatLine(line []byte) []byte {
-	m := prefixRe.FindSubmatch(line)
-	if m == nil {
+	parsed, ok := parseLogLine(string(line))
+	if !ok {
 		return line
 	}
-
-	// m[1] = "time=<RFC3339>"，m[2] = 级别，m[3] = 级别后的空白。
-	timePart := string(m[1][len("time="):])
-	if t, err := time.Parse(time.RFC3339Nano, strings.Trim(timePart, `"`)); err == nil {
-		timePart = t.Format(p.timeFormat)
+	if t, err := time.Parse(time.RFC3339Nano, strings.Trim(parsed.time, `"`)); err == nil {
+		parsed.time = t.Format(p.timeFormat)
 	}
+	msg := strings.Trim(parsed.msg, `"`)
 
-	level := string(m[2])
-	shown := fmt.Sprintf("%-5s", level)
+	var out strings.Builder
 	if p.color {
-		shown = levelColor[level] + shown + colorReset
+		out.WriteString(colorGray)
+		out.WriteString(parsed.time)
+		out.WriteString(colorReset)
+		out.WriteString("  ")
+		out.WriteString(levelBadge(parsed.level))
+		out.WriteString("  ")
+		out.WriteString(colorWhite)
+		out.WriteString(msg)
+		out.WriteString(colorReset)
+	} else {
+		fmt.Fprintf(&out, "%s  %-7s  %s", parsed.time, parsed.level, msg)
 	}
+	out.WriteByte('\n')
 
-	out := make([]byte, 0, len(line)+len(shown)+len(p.timeFormat))
-	out = append(out, "time="...)
-	out = append(out, timePart...)
-	out = append(out, " level="...)
-	out = append(out, shown...)
-	out = append(out, m[3]...)
-	out = append(out, line[len(m[0]):]...)
+	if len(parsed.fields) > 0 {
+		out.WriteString("  └─ ")
+		for i, f := range parsed.fields {
+			if i > 0 {
+				out.WriteString("  ")
+			}
+			if p.color {
+				out.WriteString(colorCyan)
+				out.WriteString(f.key)
+				out.WriteString(colorReset)
+				out.WriteString("=")
+				if f.key == "err" {
+					out.WriteString(colorRed)
+				} else {
+					out.WriteString(colorDim)
+				}
+				out.WriteString(f.value)
+				out.WriteString(colorReset)
+			} else {
+				out.WriteString(f.key)
+				out.WriteString("=")
+				out.WriteString(f.value)
+			}
+		}
+		out.WriteByte('\n')
+	}
+	return []byte(out.String())
+}
+
+// parseLogLine 解析 slog text 的 key=value 序列，正确处理引号内的空格与转义。
+func parseLogLine(s string) (logLine, bool) {
+	tokens := splitTokens(strings.TrimSpace(s))
+	var out logLine
+	for _, token := range tokens {
+		key, value, ok := strings.Cut(token, "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "time":
+			out.time = value
+		case "level":
+			out.level = value
+		case "msg":
+			out.msg = value
+		default:
+			// slog 对含空格/特殊字符的值会用 strconv.Quote 加引号并转义，
+			// 这里反转义后展示，避免日志里出现 \" 这类噪音。
+			if unquoted, err := strconv.Unquote(value); err == nil {
+				value = unquoted
+			}
+			out.fields = append(out.fields, logField{key: key, value: value})
+		}
+	}
+	return out, out.time != "" && out.level != ""
+}
+
+// splitTokens 按空格切分，但保留引号内的内容为一个整体。
+func splitTokens(s string) []string {
+	var out []string
+	var buf strings.Builder
+	inQuote, escaped := false, false
+	for _, r := range s {
+		switch {
+		case escaped:
+			buf.WriteRune(r)
+			escaped = false
+		case r == '\\' && inQuote:
+			buf.WriteRune(r)
+			escaped = true
+		case r == '"':
+			inQuote = !inQuote
+			buf.WriteRune(r)
+		case r == ' ' && !inQuote:
+			if buf.Len() > 0 {
+				out = append(out, buf.String())
+				buf.Reset()
+			}
+		default:
+			buf.WriteRune(r)
+		}
+	}
+	if buf.Len() > 0 {
+		out = append(out, buf.String())
+	}
 	return out
+}
+
+func levelBadge(level string) string {
+	switch level {
+	case "DEBUG":
+		return badgeDebug
+	case "WARN":
+		return badgeWarn
+	case "ERROR":
+		return badgeError
+	default:
+		return badgeInfo
+	}
 }

@@ -222,8 +222,12 @@ func TestPrettyTextFormat(t *testing.T) {
 	Error(context.Background(), "m", Event("e2"), "错误日志", errorsNew("boom"))
 
 	got := buf.String()
-	if !strings.Contains(got, "time=") || !strings.Contains(got, " level=INFO  ") {
-		t.Fatalf("级别未对齐: %q", got)
+	// 新格式：主信息一行，字段缩进一行，不再有 time=/level= 前缀。
+	if !strings.Contains(got, "INFO     格式化日志") || !strings.Contains(got, "ERROR    错误日志") {
+		t.Fatalf("主信息排版不符: %q", got)
+	}
+	if !strings.Contains(got, "  └─ ") || !strings.Contains(got, "module=m") {
+		t.Fatalf("字段行缺失: %q", got)
 	}
 	if strings.Contains(got, "T1") || strings.Contains(got, "+08:00") {
 		t.Fatalf("时间仍是 RFC3339: %q", got)
@@ -231,14 +235,14 @@ func TestPrettyTextFormat(t *testing.T) {
 	if strings.Contains(got, "\x1b[") {
 		t.Fatalf("Color=never 不应有 ANSI: %q", got)
 	}
-	// 形如 time=2026-12-07 17:04:49
-	re := `time=\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}`
+	// 形如 2026-12-07 17:04:49.123
+	re := `\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}`
 	if matched, _ := regexp.MatchString(re, got); !matched {
 		t.Fatalf("时间格式不符: %q", got)
 	}
 }
 
-// 验证 Color=always 时各级别着色，INFO 是轻度高亮（青色）。
+// 验证 Color=always 时级别使用色块，err 字段标红。
 func TestPrettyColorAlways(t *testing.T) {
 	var buf bytes.Buffer
 	previous := slog.Default()
@@ -249,11 +253,14 @@ func TestPrettyColorAlways(t *testing.T) {
 	Error(context.Background(), "m", Event("e2"), "错误", errorsNew("boom"))
 
 	got := buf.String()
-	if !strings.Contains(got, colorInfo+"INFO "+colorReset) {
-		t.Fatalf("INFO 未高亮: %q", got)
+	if !strings.Contains(got, badgeInfo) {
+		t.Fatalf("INFO 色块缺失: %q", got)
 	}
-	if !strings.Contains(got, colorError+"ERROR"+colorReset) {
-		t.Fatalf("ERROR 未标红: %q", got)
+	if !strings.Contains(got, badgeError) {
+		t.Fatalf("ERROR 色块缺失: %q", got)
+	}
+	if !strings.Contains(got, colorRed+"boom") {
+		t.Fatalf("err 未标红: %q", got)
 	}
 }
 
