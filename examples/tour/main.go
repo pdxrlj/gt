@@ -31,9 +31,9 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"gt/framework/config"
-	"gt/framework/httpx"
-	"gt/framework/logx"
+	"github.com/pdxrlj/gt_template/framework/config"
+	"github.com/pdxrlj/gt_template/framework/httpx"
+	"github.com/pdxrlj/gt_template/framework/logx"
 )
 
 // ============================================================================

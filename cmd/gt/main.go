@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"gt"
+	"github.com/pdxrlj/gt_template"
 )
 
 const version = "1.0.0"

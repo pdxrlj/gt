@@ -8,7 +8,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"gt/framework/logx"
+	"github.com/pdxrlj/gt_template/framework/logx"
 )
 
 const (

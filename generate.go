@@ -91,8 +91,8 @@ func copyFramework(target, module string) error {
 		if err != nil {
 			return fmt.Errorf("读取框架文件 %s 失败: %w", path, err)
 		}
-		// 框架源码在本仓库以 module gt 编译；生成项目中替换为项目自己的 module。
-		data = bytes.ReplaceAll(data, []byte(`"gt/framework/`), []byte(`"`+module+`/framework/`))
+		// 框架源码在本仓库以 github.com/pdxrlj/gt_template 编译；生成项目中替换为项目自己的 module。
+		data = bytes.ReplaceAll(data, []byte(`"github.com/pdxrlj/gt_template/framework/`), []byte(`"`+module+`/framework/`))
 
 		dest := filepath.Join(target, filepath.FromSlash(path))
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {

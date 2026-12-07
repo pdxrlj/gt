@@ -47,7 +47,7 @@ func TestGenerateProject(t *testing.T) {
 	assertContains(t, filepath.Join(opts.Target, "main.go"), `"demo-api/framework/httpx"`)
 	assertContains(t, filepath.Join(opts.Target, "main.go"), `"demo-api/framework/logx"`)
 	assertContains(t, filepath.Join(opts.Target, "framework", "httpx", "base.go"), `"demo-api/framework/logx"`)
-	assertNotContains(t, filepath.Join(opts.Target, "framework", "httpx", "base.go"), `"gt/framework/`)
+	assertNotContains(t, filepath.Join(opts.Target, "framework", "httpx", "base.go"), `"github.com/pdxrlj/gt_template/framework/`)
 	assertContains(t, filepath.Join(opts.Target, ".gitignore"), "/demo-api")
 	assertContains(t, filepath.Join(opts.Target, "config", "app.base.yaml"), "port: ${APP_PORT:8080}")
 	assertContains(t, filepath.Join(opts.Target, "config", "config.go"), `config:"name"`)

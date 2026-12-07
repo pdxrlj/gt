@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"gt/framework/logx"
+	"github.com/pdxrlj/gt_template/framework/logx"
 )
 
 func decodeLogLines(t *testing.T, raw string) []map[string]any {

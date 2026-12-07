@@ -8,7 +8,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"gt/framework/logx"
+	"github.com/pdxrlj/gt_template/framework/logx"
 )
 
 // PrintRoutes 以表格打印已注册的全部 HTTP 路由，并记录一条 route.table 事件。
