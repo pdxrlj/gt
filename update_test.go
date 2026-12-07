@@ -195,6 +195,21 @@ func TestUpdateLegacyProjectWithoutManifest(t *testing.T) {
 	}
 }
 
+// gt 源码仓库自身不能执行 update（会覆盖框架源码）。
+func TestUpdateRejectsGTSourceRepo(t *testing.T) {
+	// 用当前测试所在源码根作为样本：它同时有 framework/ 与 cmd/gt。
+	root, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isGTSourceRepo(root) {
+		t.Skip("当前目录不是 gt 源码仓库")
+	}
+	if _, err := Update(UpdateOptions{Path: root, Backup: false}); err == nil {
+		t.Fatal("gt 源码仓库应拒绝 update")
+	}
+}
+
 // 生成项目应写入清单，且不含源模块路径。
 func TestGenerateWritesManifest(t *testing.T) {
 	opts := generateForTest(t, "manifest-demo")

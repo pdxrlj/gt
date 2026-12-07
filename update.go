@@ -55,6 +55,9 @@ func Update(opts UpdateOptions) (*UpdateResult, error) {
 	if err := requireGTProject(root); err != nil {
 		return nil, err
 	}
+	if isGTSourceRepo(root) {
+		return nil, fmt.Errorf("%s 是 gt 脚手架源码仓库，不能对自身执行 update", root)
+	}
 
 	manifest, err := loadManifest(root)
 	if err != nil {
@@ -198,6 +201,13 @@ func planFile(root, rel string, next []byte, manifest *Manifest, force, allow bo
 		change.Reason = "无清单，按框架资产更新"
 	}
 	return change
+}
+
+// isGTSourceRepo 判断目录是否 gt 脚手架自身的源码仓库。
+// 这种目录同时具备 framework/ 与 cmd/gt，误执行 update 会覆盖框架源码。
+func isGTSourceRepo(root string) bool {
+	info, err := os.Stat(filepath.Join(root, "cmd", "gt", "main.go"))
+	return err == nil && !info.IsDir()
 }
 
 // requireGTProject 确认目标目录确实是一个 gt 生成的项目。
