@@ -27,7 +27,7 @@ func TestUpdateFrameworkOnlyByDefault(t *testing.T) {
 
 	// 模拟框架升级：把文件内容改成"旧版本"，并把清单指纹同步改成旧内容的指纹，
 	// 这样 update 才会认定"用户没改过，但版本旧了"。
-	frameworkFile := "framework/logx/logx.go"
+	frameworkFile := "internal/framework/logx/logx.go"
 	oldContent := "package logx // 旧版本\n"
 	writePath := filepath.Join(opts.Target, filepath.FromSlash(frameworkFile))
 	if err := os.WriteFile(writePath, []byte(oldContent), 0o644); err != nil {
@@ -74,7 +74,7 @@ func TestUpdateFrameworkOnlyByDefault(t *testing.T) {
 // 用户改过的框架文件默认跳过，force 才覆盖。
 func TestUpdateSkipsUserModifiedFrameworkFile(t *testing.T) {
 	opts := generateForTest(t, "upd-modified")
-	path := filepath.Join(opts.Target, "framework", "httpx", "base.go")
+	path := filepath.Join(opts.Target, "internal", "framework", "httpx", "base.go")
 	if err := os.WriteFile(path, []byte("// 我的改动\npackage httpx\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestUpdateSkipsUserModifiedFrameworkFile(t *testing.T) {
 // dry-run 不写文件、不建备份。
 func TestUpdateDryRun(t *testing.T) {
 	opts := generateForTest(t, "upd-dry")
-	base := filepath.Join(opts.Target, "framework", "httpx", "base.go")
+	base := filepath.Join(opts.Target, "internal", "framework", "httpx", "base.go")
 	before := readFile(t, base)
 
 	result, err := Update(UpdateOptions{Path: opts.Target, DryRun: true})
@@ -126,9 +126,9 @@ func TestUpdateDryRun(t *testing.T) {
 // -templates 会更新未被用户改过的模板文件。
 func TestUpdateWithTemplates(t *testing.T) {
 	opts := generateForTest(t, "upd-tmpl")
-	// 模拟模板升级：把 main.go 改成旧内容，并同步清单指纹。
+	// 模拟模板升级：把 cmd/app/main.go 改成旧内容，并同步清单指纹。
 	oldContent := "package main // 旧版本\n"
-	mainPath := filepath.Join(opts.Target, "main.go")
+	mainPath := filepath.Join(opts.Target, "cmd", "app", "main.go")
 	if err := os.WriteFile(mainPath, []byte(oldContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestUpdateWithTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Files["main.go"] = fingerprint([]byte(oldContent))
+	m.Files["cmd/app/main.go"] = fingerprint([]byte(oldContent))
 	if err := saveManifest(opts.Target, m); err != nil {
 		t.Fatal(err)
 	}
@@ -147,12 +147,12 @@ func TestUpdateWithTemplates(t *testing.T) {
 	}
 	found := false
 	for _, c := range result.Templates {
-		if c.Path == "main.go" && c.Action == "updated" {
+		if c.Path == "cmd/app/main.go" && c.Action == "updated" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("main.go 未更新: %+v", result.Templates)
+		t.Fatalf("cmd/app/main.go 未更新: %+v", result.Templates)
 	}
 }
 
@@ -223,10 +223,10 @@ func TestGenerateWritesManifest(t *testing.T) {
 	if len(m.Files) == 0 {
 		t.Fatal("manifest 没有记录文件")
 	}
-	if _, ok := m.Files["framework/httpx/base.go"]; !ok {
+	if _, ok := m.Files["internal/framework/httpx/base.go"]; !ok {
 		t.Fatal("manifest 未记录框架文件")
 	}
-	if _, ok := m.Files["main.go"]; !ok {
+	if _, ok := m.Files["cmd/app/main.go"]; !ok {
 		t.Fatal("manifest 未记录模板文件")
 	}
 	assertNotContains(t, filepath.Join(opts.Target, manifestName), "github.com/pdxrlj/gt_template")

@@ -1,0 +1,18 @@
+package http
+
+import (
+	"net/http"
+
+	"{{.Module}}/internal/framework/httpx"
+	hello "{{.Module}}/internal/interfaces/http/hello"
+)
+
+// RegisterRoutes 集中注册传输层路由，依赖由 app 层注入。
+func RegisterRoutes(router *httpx.Base, helloHandler *hello.Handler) {
+	// 健康检查使用原生处理器，不参与参数绑定与业务响应封装。
+	router.Raw(http.MethodGet, "/healthz", httpx.Health)
+
+	router.GROUP("/api/v1", func(g *httpx.BaseRouter) {
+		helloHandler.RegisterRoutes(g)
+	})
+}

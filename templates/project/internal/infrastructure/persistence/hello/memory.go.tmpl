@@ -1,0 +1,24 @@
+package hello
+
+import (
+	"context"
+	"sync"
+
+	domain "{{.Module}}/internal/domain/hello"
+)
+
+// MemoryRepository 是 Repository 的内存实现，演示依赖倒置。
+// 接真实数据库时新增一个实现并在 internal/app 里替换注入即可。
+type MemoryRepository struct {
+	mu    sync.Mutex
+	items []domain.Greeting
+}
+
+func NewMemoryRepository() *MemoryRepository { return &MemoryRepository{} }
+
+func (r *MemoryRepository) Save(_ context.Context, greeting domain.Greeting) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.items = append(r.items, greeting)
+	return nil
+}

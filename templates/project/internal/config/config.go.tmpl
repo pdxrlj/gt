@@ -4,10 +4,10 @@ import (
 	"net"
 	"strconv"
 
-	gtconfig "{{.Module}}/framework/config"
+	gtconfig "{{.Module}}/internal/framework/config"
 )
 
-// Config 业务配置。字段使用 config tag，与框架解码规则一致。
+// Config 业务配置，字段使用 config tag，与框架解码规则一致。
 type Config struct {
 	App struct {
 		Name string `config:"name"`

@@ -1,0 +1,58 @@
+# {{.Name}}
+
+基于 gt 脚手架生成的 Go HTTP 服务。
+
+## 目录结构
+
+```
+.
+├── cmd/{{.Name}}/         入口，只调用 app.Run
+├── internal/
+│   ├── app/               依赖组装与启动编排（唯一知道所有层的地方）
+│   ├── domain/            领域层：实体与仓储接口，不依赖任何外部包
+│   │   └── hello/
+│   ├── application/       应用层：用例编排，Handler 只调用这里
+│   │   └── hello/
+│   ├── infrastructure/    基础设施层：仓储等具体实现
+│   │   └── persistence/hello/
+│   ├── interfaces/        接口层：HTTP 适配、DTO、路由
+│   │   └── http/
+│   ├── config/            配置结构与加载
+│   └── framework/         gt 框架源码（由 gt update 管理，请勿手工修改）
+├── config/                YAML 配置文件
+├── .env.example           环境变量示例
+└── Makefile
+```
+
+依赖方向：`interfaces → application → domain ← infrastructure`，
+`app` 负责组装，`domain` 不依赖任何外层。
+
+## 常用命令
+
+```bash
+go run ./cmd/{{.Name}}      # 直接启动
+gt dev                      # 启动（若已安装 gt）
+gt dev -watch               # 源码变化时自动重启
+make build                  # 构建二进制
+make test                   # 运行测试
+make cover                  # 覆盖率报告
+```
+
+## 配置
+
+按以下顺序加载，后者覆盖前者：
+
+1. `config/app.base.yaml`
+2. `config/app.local.yaml`（可缺省）
+3. `.env`（优先级最高，也会覆盖系统环境变量）
+
+字段名使用 `config` tag，环境变量用下划线或点号映射嵌套 key，
+例如 `APP_PORT=8080`、`LOG.FORMAT=json` 分别对应 `app.port`、`log.format`。
+
+## 新增业务模块
+
+1. `internal/domain/<模块>`：定义实体、仓储接口、领域服务
+2. `internal/application/<模块>`：编写用例，编排领域服务
+3. `internal/infrastructure/persistence/<模块>`：实现仓储接口
+4. `internal/interfaces/http/<模块>`：编写 Handler、DTO、路由注册
+5. 在 `internal/app/app.go` 里完成依赖注入，在 `internal/interfaces/http/server.go` 里注册路由

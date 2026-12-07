@@ -1,0 +1,26 @@
+package hello
+
+import (
+	"context"
+	"fmt"
+)
+
+// Service 是领域服务，只承载纯业务逻辑，不感知 HTTP 与存储细节。
+type Service struct {
+	repo Repository
+}
+
+func NewService(repo Repository) *Service {
+	return &Service{repo: repo}
+}
+
+func (s *Service) Greet(ctx context.Context, name string) (Greeting, error) {
+	if name == "" {
+		return Greeting{}, ErrNameRequired
+	}
+	greeting := Greeting{Message: fmt.Sprintf("hello, %s", name)}
+	if err := s.repo.Save(ctx, greeting); err != nil {
+		return Greeting{}, err
+	}
+	return greeting, nil
+}

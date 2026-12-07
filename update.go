@@ -211,8 +211,17 @@ func isGTSourceRepo(root string) bool {
 }
 
 // requireGTProject 确认目标目录确实是一个 gt 生成的项目。
+// 新结构为 internal/framework，老结构为根目录 framework，两者都认。
 func requireGTProject(root string) error {
-	for _, rel := range []string{"go.mod", "framework/httpx/base.go", "framework/logx/logx.go"} {
+	frameworkDir := "internal/framework"
+	if _, err := os.Stat(filepath.Join(root, "internal", "framework", "httpx", "base.go")); err != nil {
+		frameworkDir = "framework"
+	}
+	for _, rel := range []string{
+		"go.mod",
+		frameworkDir + "/httpx/base.go",
+		frameworkDir + "/logx/logx.go",
+	} {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
 			return fmt.Errorf("%s 不是 gt 项目（缺少 %s）", root, rel)
 		}
@@ -252,7 +261,8 @@ func lastPathSegment(s string) string {
 }
 
 func isFrameworkPath(rel string) bool {
-	return rel == "framework" || strings.HasPrefix(rel, "framework/")
+	return rel == "internal/framework" || strings.HasPrefix(rel, "internal/framework/") ||
+		rel == "framework" || strings.HasPrefix(rel, "framework/")
 }
 
 // backupFiles 把将被覆盖的文件按原相对路径复制到隐藏备份目录。

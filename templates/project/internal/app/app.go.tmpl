@@ -1,0 +1,49 @@
+// Package app 负责组装依赖与编排启动流程，是唯一知道所有层的地方。
+package app
+
+import (
+	"context"
+
+	appconfig "{{.Module}}/internal/config"
+	apphello "{{.Module}}/internal/application/hello"
+	"{{.Module}}/internal/framework/httpx"
+	"{{.Module}}/internal/framework/logx"
+	infra "{{.Module}}/internal/infrastructure/persistence/hello"
+	domain "{{.Module}}/internal/domain/hello"
+	interfaceshttp "{{.Module}}/internal/interfaces/http"
+	interfaceshello "{{.Module}}/internal/interfaces/http/hello"
+)
+
+// Run 加载配置、初始化日志、组装依赖并启动 HTTP 服务，阻塞到 ctx 结束。
+func Run(ctx context.Context) error {
+	cfg, err := appconfig.Load()
+	if err != nil {
+		logx.Init(logx.Config{App: "{{.Name}}"})
+		logx.At(ctx, "app", logx.EventInit, "配置加载失败").Err(err).Error()
+		return err
+	}
+
+	logx.Init(logx.Config{
+		App:    cfg.App.Name,
+		Level:  cfg.Log.Level,
+		Format: cfg.Log.Format,
+	})
+	logx.At(ctx, "app", logx.EventInit, "项目启动").Str("addr", cfg.Addr()).Info()
+
+	// 依赖组装：基础设施 → 领域 → 应用 → 接口。
+	// 换数据库时只需替换这里的 repository 实现。
+	repo := infra.NewMemoryRepository()
+	service := domain.NewService(repo)
+	useCase := apphello.NewUseCase(service)
+	handler := interfaceshello.NewHandler(useCase)
+
+	router := httpx.New() // 路由表中间件默认开启：首个请求到达时打印一次
+	interfaceshttp.RegisterRoutes(router, handler)
+
+	srv := httpx.NewServer(router, httpx.ServerOptions{Addr: cfg.Addr()})
+	if err := srv.Start(ctx); err != nil {
+		logx.At(ctx, "app", logx.EventServerStop, "服务退出").Err(err).Error()
+		return err
+	}
+	return nil
+}

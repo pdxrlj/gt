@@ -135,9 +135,14 @@ func renderFramework(module string) (map[string][]byte, error) {
 		if err != nil {
 			return fmt.Errorf("读取框架文件 %s 失败: %w", path, err)
 		}
-		// 框架源码在本仓库以 github.com/pdxrlj/gt_template 编译；生成项目中替换为项目自己的 module。
-		data = bytes.ReplaceAll(data, []byte(`"github.com/pdxrlj/gt_template/framework/`), []byte(`"`+module+`/framework/`))
-		files[path] = data
+		// 框架源码在本仓库以 github.com/pdxrlj/gt_template/framework 编译；
+		// 生成项目中放到 internal/framework，替换为项目自己的完整路径。
+		data = bytes.ReplaceAll(data,
+			[]byte(`"github.com/pdxrlj/gt_template/framework/`),
+			[]byte(`"`+module+`/internal/framework/`))
+		// 源路径 framework/xxx 在生成项目中放到 internal/framework/xxx。
+		rel := "internal/" + filepath.ToSlash(path)
+		files[rel] = data
 		return nil
 	})
 	return files, err
@@ -188,6 +193,8 @@ func renderTemplates(opts ProjectOptions) (map[string][]byte, error) {
 			rel = ".gitignore"
 		case "env.example":
 			rel = ".env.example"
+		case "editorconfig":
+			rel = ".editorconfig"
 		}
 		files[rel] = rendered.Bytes()
 		return nil

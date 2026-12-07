@@ -1,0 +1,38 @@
+package hello
+
+import (
+	"errors"
+
+	app "{{.Module}}/internal/application/hello"
+	domain "{{.Module}}/internal/domain/hello"
+	"{{.Module}}/internal/framework/httpx"
+	"{{.Module}}/internal/framework/logx"
+)
+
+// Handler 只做 HTTP 适配：绑定参数、调用用例、映射错误。
+type Handler struct {
+	useCase *app.UseCase
+}
+
+func NewHandler(useCase *app.UseCase) *Handler {
+	return &Handler{useCase: useCase}
+}
+
+func (h *Handler) RegisterRoutes(group *httpx.BaseRouter) {
+	group.GET("/hello", h.Hello)
+}
+
+// Hello 演示 query 绑定、链式业务事件日志与统一成功响应。
+func (h *Handler) Hello(ctx *httpx.Context, r HelloRequest) (*httpx.Response[HelloResponse], error) {
+	greeting, err := h.useCase.Greet(ctx.ReqContext(), r.Name)
+	if err != nil {
+		// 领域错误映射为业务码；未知错误由框架统一转 500，细节只进日志。
+		if errors.Is(err, domain.ErrNameRequired) {
+			return nil, httpx.ErrBadRequest("姓名不能为空")
+		}
+		return nil, err
+	}
+	ctx.Logger("hello").Event(logx.Event("hello.greeted"), "生成问候").
+		Str("name", r.Name).Info()
+	return httpx.OK(HelloResponse{Message: greeting.Message}), nil
+}

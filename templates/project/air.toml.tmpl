@@ -1,0 +1,21 @@
+root = "."
+tmp_dir = ".tmp"
+
+[build]
+cmd = "go build -o ./tmp/{{.Name}} ./cmd/{{.Name}}"
+bin = "./tmp/{{.Name}}"
+include_ext = ["go", "yaml", "yml", "env"]
+exclude_dir = ["tmp", "vendor", ".git", ".gt-backup"]
+delay = 500
+stop_on_error = true
+
+[log]
+clear_before_build = true
+
+[color]
+main = "cyan"
+build = "yellow"
+runner = "green"
+
+[misc]
+clean_on_exit = true

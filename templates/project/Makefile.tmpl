@@ -1,10 +1,15 @@
-.PHONY: build run test cover fmt vet tidy
+.PHONY: build run dev test cover fmt vet tidy docker
+
+APP := {{.Name}}
 
 build:
-	go build -o {{.Name}} .
+	go build -o $(APP) ./cmd/$(APP)
 
 run:
-	go run .
+	go run ./cmd/$(APP)
+
+dev:
+	gt dev -watch
 
 test:
 	go test ./...
@@ -21,3 +26,6 @@ vet:
 
 tidy:
 	go mod tidy
+
+docker:
+	docker build -t $(APP) .

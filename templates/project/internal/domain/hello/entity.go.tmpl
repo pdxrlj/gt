@@ -1,0 +1,11 @@
+package hello
+
+import "errors"
+
+// ErrNameRequired 是领域错误，接口层负责映射成对外的业务码。
+var ErrNameRequired = errors.New("name is required")
+
+// Greeting 是 hello 领域的实体，不依赖 HTTP 或存储实现。
+type Greeting struct {
+	Message string
+}

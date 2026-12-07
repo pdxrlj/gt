@@ -21,21 +21,29 @@ func TestGenerateProject(t *testing.T) {
 
 	files := []string{
 		"go.mod",
-		"main.go",
+		"cmd/app/main.go",
 		"Makefile",
+		"README.md",
+		".editorconfig",
 		".gitignore",
 		".env.example",
-		"config/config.go",
+		"Dockerfile",
+		"air.toml",
+		"internal/app/app.go",
+		"internal/config/config.go",
 		"config/app.base.yaml",
-		"framework/config/config.go",
-		"framework/httpx/base.go",
-		"framework/logx/logx.go",
-		"server/http/server.go",
-		"server/http/hello/api.go",
-		"server/http/hello/handler.go",
-		"server/http/hello/handler_test.go",
-		"server/http/hello/hello.dto.go",
-		"server/http/hello/hello.go",
+		"internal/domain/hello/entity.go",
+		"internal/domain/hello/repository.go",
+		"internal/domain/hello/service.go",
+		"internal/application/hello/usecase.go",
+		"internal/infrastructure/persistence/hello/memory.go",
+		"internal/interfaces/http/server.go",
+		"internal/interfaces/http/hello/dto.go",
+		"internal/interfaces/http/hello/handler.go",
+		"internal/interfaces/http/hello/handler_test.go",
+		"internal/framework/config/config.go",
+		"internal/framework/httpx/base.go",
+		"internal/framework/logx/logx.go",
 	}
 	for _, file := range files {
 		if _, err := os.Stat(filepath.Join(opts.Target, filepath.FromSlash(file))); err != nil {
@@ -44,15 +52,15 @@ func TestGenerateProject(t *testing.T) {
 	}
 
 	assertContains(t, filepath.Join(opts.Target, "go.mod"), "module demo-api")
-	assertContains(t, filepath.Join(opts.Target, "main.go"), `"demo-api/framework/httpx"`)
-	assertContains(t, filepath.Join(opts.Target, "main.go"), `"demo-api/framework/logx"`)
-	assertContains(t, filepath.Join(opts.Target, "framework", "httpx", "base.go"), `"demo-api/framework/logx"`)
-	assertNotContains(t, filepath.Join(opts.Target, "framework", "httpx", "base.go"), `"github.com/pdxrlj/gt_template/framework/`)
+	assertContains(t, filepath.Join(opts.Target, "cmd", "app", "main.go"), `"demo-api/internal/app"`)
+	assertContains(t, filepath.Join(opts.Target, "internal", "app", "app.go"), `"demo-api/internal/framework/httpx"`)
+	assertContains(t, filepath.Join(opts.Target, "internal", "framework", "httpx", "base.go"), `"demo-api/internal/framework/logx"`)
+	assertNotContains(t, filepath.Join(opts.Target, "internal", "framework", "httpx", "base.go"), `"github.com/pdxrlj/gt_template/framework/`)
 	assertContains(t, filepath.Join(opts.Target, ".gitignore"), "/demo-api")
 	assertContains(t, filepath.Join(opts.Target, "config", "app.base.yaml"), "port: ${APP_PORT:8080}")
-	assertContains(t, filepath.Join(opts.Target, "config", "config.go"), `config:"name"`)
-	assertContains(t, filepath.Join(opts.Target, "server", "http", "server.go"), "httpx.Health")
-	assertContains(t, filepath.Join(opts.Target, "server", "http", "hello", "handler.go"), "httpx.ErrConflict")
+	assertContains(t, filepath.Join(opts.Target, "internal", "config", "config.go"), `config:"name"`)
+	assertContains(t, filepath.Join(opts.Target, "internal", "interfaces", "http", "server.go"), "httpx.Health")
+	assertContains(t, filepath.Join(opts.Target, "internal", "interfaces", "http", "hello", "handler.go"), "httpx.ErrBadRequest")
 
 	if err := Generate(&opts); err == nil {
 		t.Fatal("second generation into non-empty dir must fail")

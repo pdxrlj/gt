@@ -1,0 +1,8 @@
+package hello
+
+import "context"
+
+// Repository 由领域层定义接口、基础设施层实现，避免领域依赖具体存储。
+type Repository interface {
+	Save(ctx context.Context, greeting Greeting) error
+}

@@ -1,0 +1,21 @@
+package hello
+
+import (
+	"context"
+
+	domain "{{.Module}}/internal/domain/hello"
+)
+
+// UseCase 编排领域服务，是接口层与领域层之间的边界。
+// 跨多个领域的流程、事务控制都放在这里，Handler 保持轻薄。
+type UseCase struct {
+	service *domain.Service
+}
+
+func NewUseCase(service *domain.Service) *UseCase {
+	return &UseCase{service: service}
+}
+
+func (u *UseCase) Greet(ctx context.Context, name string) (domain.Greeting, error) {
+	return u.service.Greet(ctx, name)
+}

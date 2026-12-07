@@ -5,10 +5,6 @@ type HelloRequest struct {
 	Name string `query:"name" json:"name" validate:"required|姓名不能为空,max=20|姓名最多20个字符"`
 }
 
-type CreateRequest struct {
-	Name string `json:"name" validate:"required|姓名不能为空,max=20|姓名最多20个字符"`
-}
-
 type HelloResponse struct {
 	Message string `json:"message"`
 }

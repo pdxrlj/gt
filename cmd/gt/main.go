@@ -28,6 +28,8 @@ func main() {
 		newProject(os.Args[2:])
 	case "dev":
 		devProject(os.Args[2:])
+	case "migrate":
+		migrateProject(os.Args[2:])
 	case "update":
 		updateProject(os.Args[2:])
 	case "upgrade":
@@ -127,6 +129,44 @@ func newProject(args []string) {
 		os.Exit(1)
 	}
 	fmt.Printf("项目 %s 已创建: %s\n", opts.Name, opts.Target)
+}
+
+func migrateProject(args []string) {
+	flags := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	path := flags.String("p", "", "项目目录（默认当前目录）")
+	noBackup := flags.Bool("no-backup", false, "不备份原文件")
+	dryRun := flags.Bool("dry-run", false, "只报告迁移计划，不写入")
+	if err := flags.Parse(args); err != nil {
+		os.Exit(2)
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "gt migrate: 不接受位置参数，请用 -p 指定项目目录")
+		os.Exit(2)
+	}
+
+	result, err := gt.Migrate(gt.MigrateOptions{
+		Path:   *path,
+		Backup: !*noBackup,
+		DryRun: *dryRun,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "gt migrate:", err)
+		os.Exit(1)
+	}
+	if *dryRun {
+		fmt.Printf("[试运行] 项目 %s (%s)\n", result.Project, result.Module)
+	} else {
+		fmt.Printf("项目 %s 已迁移到新目录结构\n", result.Project)
+	}
+	for _, m := range result.Moved {
+		fmt.Printf("  移动   %s\n", m)
+	}
+	for _, f := range result.Written {
+		fmt.Printf("  生成   %s\n", f)
+	}
+	if result.BackupDir != "" {
+		fmt.Printf("备份目录: %s\n", result.BackupDir)
+	}
 }
 
 func devProject(args []string) {
@@ -295,6 +335,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "用法:")
 	fmt.Fprintln(w, "  gt new [-o 目录] [-module 路径] [-tidy=false] <项目名>")
 	fmt.Fprintln(w, "  gt dev [-p 项目目录] [-watch] [-- 程序参数]")
+	fmt.Fprintln(w, "  gt migrate [-p 项目目录] [-dry-run] [-no-backup]")
 	fmt.Fprintln(w, "  gt update [-p 项目目录] [-templates] [-dry-run] [-force] [-no-backup]")
 	fmt.Fprintln(w, "  gt upgrade [-from 源码目录]")
 	fmt.Fprintln(w, "  gt version")
