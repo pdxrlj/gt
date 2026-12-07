@@ -74,7 +74,7 @@ func CheckUpdate() *UpdateNotice {
 }
 
 func noticeFromCache(cache *checkCache) *UpdateNotice {
-	if cache.RemoteSHA == "" || cache.RemoteSHA == Commit {
+	if cache.RemoteSHA == "" || sameCommit(cache.RemoteSHA, Commit) {
 		return nil
 	}
 	return &UpdateNotice{
@@ -110,7 +110,7 @@ func fetchUpdate() (*UpdateNotice, bool) {
 		CurrentSHA: Commit,
 		Available:  false,
 	}
-	if strings.HasPrefix(commit.SHA, Commit) || strings.HasPrefix(Commit, commit.SHA) {
+	if sameCommit(commit.SHA, Commit) {
 		return notice, true
 	}
 	// GitHub API 有 CDN 缓存，刚推送完可能拿到旧 commit。
@@ -125,6 +125,14 @@ func fetchUpdate() (*UpdateNotice, bool) {
 }
 
 // localAfterRemote 比较本地与远端提交时间，仅当两者都能解析时才判断。
+// sameCommit 支持完整 SHA 与短 SHA 混用：只要一方是另一方的前缀就视为同一提交。
+func sameCommit(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
 func localAfterRemote(local, remote string) bool {
 	if local == "" || remote == "" {
 		return false
