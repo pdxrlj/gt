@@ -2,7 +2,8 @@
 
 # 注入源码目录，gt upgrade 据此定位仓库位置（用户手动 go install 时会走自动查找）。
 SRC_DIR := $(shell pwd)
-LDFLAGS := -X github.com/pdxrlj/gt_template.SourceDir=$(SRC_DIR)
+COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null)
+LDFLAGS := -X github.com/pdxrlj/gt_template.SourceDir=$(SRC_DIR) -X github.com/pdxrlj/gt_template.Commit=$(COMMIT)
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o gt.exe ./cmd/gt

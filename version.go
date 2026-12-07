@@ -8,3 +8,9 @@ const Version = "1.1.0"
 // 记录 gt 命令的源码仓库位置，供 upgrade 使用。手动 go install 时为空，
 // upgrade 会退回到当前目录与 module cache 查找。
 var SourceDir string
+
+// Commit 由构建脚本注入当前 git commit，用于启动时检查是否有新版本。
+var Commit string
+
+// checkURL 是版本检查接口，返回最新 commit 信息。
+const checkURL = "https://api.github.com/repos/pdxrlj/gt_template/commits/master"

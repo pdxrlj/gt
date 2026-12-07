@@ -1,0 +1,167 @@
+package gt
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// checkInterval 是两次版本检查的最小间隔。
+const checkInterval = 24 * time.Hour
+
+// checkTimeout 是网络请求超时，避免拖慢命令启动。
+const checkTimeout = 2 * time.Second
+
+type checkCache struct {
+	CheckedAt  time.Time `json:"checked_at"`
+	RemoteSHA  string    `json:"remote_sha"`
+	RemoteDate string    `json:"remote_date"`
+}
+
+type githubCommit struct {
+	SHA    string `json:"sha"`
+	Commit struct {
+		Committer struct {
+			Date string `json:"date"`
+		} `json:"committer"`
+	} `json:"commit"`
+}
+
+// UpdateNotice 描述一次版本检查结果。
+type UpdateNotice struct {
+	RemoteSHA  string
+	RemoteDate string
+	CurrentSHA string
+	Available  bool
+}
+
+// CheckUpdate 检查是否有新版本。网络失败、无 commit 信息、用户关闭时静默返回 nil。
+// 结果缓存在用户目录，24 小时内不重复请求。
+func CheckUpdate() *UpdateNotice {
+	if strings.EqualFold(os.Getenv("GT_NO_UPDATE_CHECK"), "1") ||
+		strings.EqualFold(os.Getenv("GT_NO_UPDATE_CHECK"), "true") {
+		return nil
+	}
+	if Commit == "" {
+		return nil // 没有注入 commit 就无法比对，静默跳过
+	}
+
+	cachePath := updateCachePath()
+	cache := loadCheckCache(cachePath)
+	if cache != nil && time.Since(cache.CheckedAt) < checkInterval {
+		return noticeFromCache(cache)
+	}
+
+	notice := fetchUpdate()
+	now := time.Now()
+	if cache == nil {
+		cache = &checkCache{}
+	}
+	cache.CheckedAt = now
+	if notice != nil {
+		cache.RemoteSHA = notice.RemoteSHA
+		cache.RemoteDate = notice.RemoteDate
+	}
+	saveCheckCache(cachePath, cache)
+	return notice
+}
+
+func noticeFromCache(cache *checkCache) *UpdateNotice {
+	if cache.RemoteSHA == "" || cache.RemoteSHA == Commit {
+		return nil
+	}
+	return &UpdateNotice{
+		RemoteSHA:  cache.RemoteSHA,
+		RemoteDate: cache.RemoteDate,
+		CurrentSHA: Commit,
+		Available:  true,
+	}
+}
+
+func fetchUpdate() *UpdateNotice {
+	client := &http.Client{Timeout: checkTimeout}
+	resp, err := client.Get(checkURL)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil
+	}
+	var commit githubCommit
+	if err := json.Unmarshal(body, &commit); err != nil || commit.SHA == "" {
+		return nil
+	}
+	if strings.HasPrefix(commit.SHA, Commit) || strings.HasPrefix(Commit, commit.SHA) {
+		return nil
+	}
+	return &UpdateNotice{
+		RemoteSHA:  commit.SHA,
+		RemoteDate: commit.Commit.Committer.Date,
+		CurrentSHA: Commit,
+		Available:  true,
+	}
+}
+
+// FormatNotice 返回给终端的升级提示。
+func (n *UpdateNotice) FormatNotice() string {
+	if n == nil || !n.Available {
+		return ""
+	}
+	short := n.RemoteSHA
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	date := n.RemoteDate
+	if len(date) >= 10 {
+		date = date[:10]
+	}
+	return fmt.Sprintf("提示: 发现新版本 (%s, %s)，当前 %s。运行 gt upgrade 更新。", short, date, shortOf(n.CurrentSHA))
+}
+
+func shortOf(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+func updateCachePath() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return filepath.Join(os.TempDir(), ".gt-update-check.json")
+	}
+	return filepath.Join(home, ".gt", "update-check.json")
+}
+
+func loadCheckCache(path string) *checkCache {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var c checkCache
+	if err := json.Unmarshal(data, &c); err != nil {
+		return nil
+	}
+	return &c
+}
+
+func saveCheckCache(path string, c *checkCache) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(path, data, 0o644)
+}

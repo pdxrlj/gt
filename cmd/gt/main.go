@@ -11,6 +11,12 @@ import (
 )
 
 func main() {
+	// 版本检查写入 stderr：即使有提示也不会污染 new/version 的正常输出。
+	if notice := gt.CheckUpdate(); notice != nil {
+		fmt.Fprintln(os.Stderr, notice.FormatNotice())
+		fmt.Fprintln(os.Stderr)
+	}
+
 	if len(os.Args) < 2 {
 		printBanner(os.Stdout)
 		usage(os.Stdout)
