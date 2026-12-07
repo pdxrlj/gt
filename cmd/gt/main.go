@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/pdxrlj/gt_template"
@@ -35,11 +36,7 @@ func main() {
 	case "upgrade":
 		upgradeTool(os.Args[2:])
 	case "version":
-		if len(os.Args) == 3 && (os.Args[2] == "-plain" || os.Args[2] == "--plain") {
-			fmt.Println(gt.Version)
-			return
-		}
-		printBanner(os.Stdout)
+		versionInfo(os.Args[2:])
 	case "help", "-h", "--help":
 		printBanner(os.Stdout)
 		usage(os.Stdout)
@@ -48,6 +45,44 @@ func main() {
 		usage(os.Stderr)
 		os.Exit(2)
 	}
+}
+
+// versionInfo 处理 gt version 的参数：
+//
+//	-plain    只输出版本号，给脚本用
+//	-verbose  在 banner 后输出 commit、提交时间、源码目录、命令路径与 Go 版本
+func versionInfo(args []string) {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	plain := fs.Bool("plain", false, "只输出版本号")
+	verbose := fs.Bool("verbose", false, "输出提交与构建信息")
+	if err := fs.Parse(args); err != nil {
+		os.Exit(2)
+	}
+	if *plain {
+		fmt.Println(gt.Version)
+		return
+	}
+	printBanner(os.Stdout)
+	if *verbose {
+		exe, _ := os.Executable()
+		writeVersionDetail(os.Stdout, exe)
+	}
+}
+
+// writeVersionDetail 输出版本细节，抽成独立函数便于测试。
+func writeVersionDetail(w io.Writer, exePath string) {
+	fmt.Fprintf(w, "  提交:     %s\n", valueOr(gt.Commit, "未注入"))
+	fmt.Fprintf(w, "  提交时间: %s\n", valueOr(gt.CommitTime, "未注入"))
+	fmt.Fprintf(w, "  源码:     %s\n", valueOr(gt.SourceDir, "未注入"))
+	fmt.Fprintf(w, "  命令:     %s\n", valueOr(exePath, "未知"))
+	fmt.Fprintf(w, "  Go:       %s %s/%s\n", runtime.Version(), runtime.GOOS, runtime.GOARCH)
+}
+
+func valueOr(v, fallback string) string {
+	if v == "" {
+		return fallback
+	}
+	return v
 }
 
 const ansiReset = "\033[0m"
@@ -338,7 +373,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  gt migrate [-p 项目目录] [-dry-run] [-no-backup]")
 	fmt.Fprintln(w, "  gt update [-p 项目目录] [-templates] [-dry-run] [-force] [-no-backup]")
 	fmt.Fprintln(w, "  gt upgrade [-from 源码目录]")
-	fmt.Fprintln(w, "  gt version")
+	fmt.Fprintln(w, "  gt version [-plain] [-verbose]")
 	fmt.Fprintln(w, "  gt help")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "update 默认只更新 framework/ 内未被你修改的文件，并先备份；")
