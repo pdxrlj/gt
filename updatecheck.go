@@ -18,9 +18,10 @@ const checkInterval = 24 * time.Hour
 const checkTimeout = 2 * time.Second
 
 type checkCache struct {
-	CheckedAt  time.Time `json:"checked_at"`
-	RemoteSHA  string    `json:"remote_sha"`
-	RemoteDate string    `json:"remote_date"`
+	CheckedAt     time.Time `json:"checked_at"`
+	RemoteSHA     string    `json:"remote_sha"`
+	RemoteDate    string    `json:"remote_date"`
+	RemoteVersion string    `json:"remote_version"`
 }
 
 type githubCommit struct {
@@ -33,15 +34,19 @@ type githubCommit struct {
 }
 
 // UpdateNotice 描述一次版本检查结果。
+// commit 比对模式填 SHA 字段；版本号比对模式（go install pkg@tag 构建）填 Version 字段。
 type UpdateNotice struct {
-	RemoteSHA  string
-	RemoteDate string
-	CurrentSHA string
-	Available  bool
+	RemoteSHA      string
+	RemoteDate     string
+	CurrentSHA     string
+	RemoteVersion  string
+	CurrentVersion string
+	Available      bool
 }
 
 // CheckUpdate 检查是否有新版本。网络失败、无 commit 信息、用户关闭时静默返回 nil。
 // 结果缓存在用户目录，24 小时内不重复请求。
+// 无 commit 信息的构建（go install pkg@tag）退化为版本号比对，见 checkUpdateByVersion。
 func CheckUpdate() *UpdateNotice {
 	if strings.EqualFold(os.Getenv("GT_NO_UPDATE_CHECK"), "1") ||
 		strings.EqualFold(os.Getenv("GT_NO_UPDATE_CHECK"), "true") {
@@ -49,12 +54,14 @@ func CheckUpdate() *UpdateNotice {
 	}
 	current := EffectiveCommit()
 	if current == "" {
-		return nil // 既无注入也无 build info，无法比对，静默跳过
+		// go install pkg@tag 构建没有 commit 信息（module cache 无 VCS 元数据），
+		// 按模块版本号比对，让这类安装也能收到升级提示。
+		return checkUpdateByVersion()
 	}
 
 	cachePath := updateCachePath()
 	cache := loadCheckCache(cachePath)
-	if cache != nil && time.Since(cache.CheckedAt) < checkInterval {
+	if cache != nil && time.Since(cache.CheckedAt) < checkInterval && cache.RemoteSHA != "" {
 		return noticeFromCache(cache, current)
 	}
 	if cache == nil {
@@ -78,11 +85,56 @@ func noticeFromCache(cache *checkCache, current string) *UpdateNotice {
 	if cache.RemoteSHA == "" || sameCommit(cache.RemoteSHA, current) {
 		return nil
 	}
+	// 缓存的远程提交可能已经过时：刚推送完新提交、或本机领先于远程时，
+	// 缓存里的旧 SHA 与本地不同不代表有新版本。与 fetchUpdate 保持一致：
+	// 本地提交时间更新时不提示，避免"刚推送完反而提示升级"的误报。
+	if localAfterRemote(EffectiveCommitTime(), cache.RemoteDate) {
+		return nil
+	}
 	return &UpdateNotice{
 		RemoteSHA:  cache.RemoteSHA,
 		RemoteDate: cache.RemoteDate,
 		CurrentSHA: current,
 		Available:  true,
+	}
+}
+
+// checkUpdateByVersion 在无 commit 信息时按语义版本号比对（go install pkg@tag 构建）。
+func checkUpdateByVersion() *UpdateNotice {
+	current := EffectiveVersion()
+	if current == "" {
+		current = "v" + Version
+	}
+	if _, ts := parsePseudoVersion(current); ts != "" {
+		return nil // 伪版本构建应走 commit 比对，此处兜底不提示
+	}
+	cachePath := updateCachePath()
+	cache := loadCheckCache(cachePath)
+	if cache != nil && time.Since(cache.CheckedAt) < checkInterval && cache.RemoteVersion != "" {
+		return noticeFromVersions(cache.RemoteVersion, current)
+	}
+	if cache == nil {
+		cache = &checkCache{}
+	}
+	latest, ok := fetchLatestVersion()
+	if !ok {
+		return nil
+	}
+	cache.CheckedAt = time.Now()
+	cache.RemoteVersion = latest
+	saveCheckCache(cachePath, cache)
+	return noticeFromVersions(latest, current)
+}
+
+// noticeFromVersions 按语义版本比对；远程不高于当前版本时不提示。
+func noticeFromVersions(remote, current string) *UpdateNotice {
+	if remote == "" || !semverLess(current, remote) {
+		return nil
+	}
+	return &UpdateNotice{
+		RemoteVersion:  remote,
+		CurrentVersion: current,
+		Available:      true,
 	}
 }
 
@@ -126,14 +178,6 @@ func fetchUpdate(current string) (*UpdateNotice, bool) {
 }
 
 // localAfterRemote 比较本地与远端提交时间，仅当两者都能解析时才判断。
-// sameCommit 支持完整 SHA 与短 SHA 混用：只要一方是另一方的前缀就视为同一提交。
-func sameCommit(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
-}
-
 func localAfterRemote(local, remote string) bool {
 	if local == "" || remote == "" {
 		return false
@@ -149,10 +193,58 @@ func localAfterRemote(local, remote string) bool {
 	return l.After(r)
 }
 
+// sameCommit 支持完整 SHA 与短 SHA 混用：只要一方是另一方的前缀就视为同一提交。
+func sameCommit(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+// tagURL 列出仓库全部 tag，供无 commit 信息构建做版本号比对。
+const tagURL = "https://api.github.com/repos/pdxrlj/gt/tags?per_page=100"
+
+// fetchLatestVersion 请求 GitHub API 取最高的语义版本 tag。
+func fetchLatestVersion() (string, bool) {
+	client := &http.Client{Timeout: checkTimeout}
+	resp, err := client.Get(tagURL)
+	if err != nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", false
+	}
+	var tags []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &tags); err != nil {
+		return "", false
+	}
+	names := make([]string, 0, len(tags))
+	for _, t := range tags {
+		names = append(names, t.Name)
+	}
+	latest := maxSemver(names)
+	if latest == "" {
+		return "", false
+	}
+	return latest, true
+}
+
 // FormatNotice 返回给终端的升级提示。
 func (n *UpdateNotice) FormatNotice() string {
 	if n == nil || !n.Available {
 		return ""
+	}
+	if n.CurrentSHA == "" {
+		// go install pkg@tag 构建：无 commit 信息，按版本号提示
+		return fmt.Sprintf("提示: 发现新版本 %s（当前 %s）。运行 go install github.com/pdxrlj/gt/cmd/gt@latest 或 gt upgrade 更新。",
+			n.RemoteVersion, n.CurrentVersion)
 	}
 	short := n.RemoteSHA
 	if len(short) > 7 {

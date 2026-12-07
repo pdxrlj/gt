@@ -32,6 +32,41 @@ func TestNoticeFromCache(t *testing.T) {
 	}
 }
 
+func TestNoticeFromCacheSkipsStaleRemote(t *testing.T) {
+	old := CommitTime
+	CommitTime = "2026-12-07T20:00:00+08:00"
+	t.Cleanup(func() { CommitTime = old })
+
+	// 缓存的远程提交比本地旧（例如刚推送完新提交，缓存还停留在旧 SHA），
+	// SHA 不同但不应提示升级。
+	if noticeFromCache(&checkCache{RemoteSHA: "oldsha1", RemoteDate: "2026-12-07T10:00:00Z"}, "newsha1") != nil {
+		t.Fatal("缓存的远程提交比本地旧时不应提示")
+	}
+	// 缓存的远程提交比本地新，正常提示。
+	if noticeFromCache(&checkCache{RemoteSHA: "newer12", RemoteDate: "2026-12-08T10:00:00Z"}, "newsha1") == nil {
+		t.Fatal("缓存的远程提交比本地新时应提示")
+	}
+}
+
+func TestNoticeFromVersions(t *testing.T) {
+	if noticeFromVersions("v1.1.0", "v1.1.0") != nil {
+		t.Fatal("相同版本不应提示")
+	}
+	if noticeFromVersions("v1.0.0", "v1.1.0") != nil {
+		t.Fatal("远程更旧不应提示")
+	}
+	n := noticeFromVersions("v1.2.0", "v1.1.0")
+	if n == nil || !n.Available {
+		t.Fatal("远程更新应提示")
+	}
+	got := n.FormatNotice()
+	for _, want := range []string{"v1.2.0", "v1.1.0", "go install github.com/pdxrlj/gt/cmd/gt@latest", "gt upgrade"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("notice %q 缺少 %q", got, want)
+		}
+	}
+}
+
 func TestEffectiveCommitPrefersInjected(t *testing.T) {
 	old := Commit
 	Commit = "abcdef0"
@@ -44,13 +79,14 @@ func TestEffectiveCommitPrefersInjected(t *testing.T) {
 func TestCheckCacheRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cache.json")
 	want := &checkCache{
-		CheckedAt:  time.Now().Truncate(time.Second),
-		RemoteSHA:  "abcdef1",
-		RemoteDate: "2026-12-07T09:33:54Z",
+		CheckedAt:     time.Now().Truncate(time.Second),
+		RemoteSHA:     "abcdef1",
+		RemoteDate:    "2026-12-07T09:33:54Z",
+		RemoteVersion: "v1.2.0",
 	}
 	saveCheckCache(path, want)
 	got := loadCheckCache(path)
-	if got == nil || got.RemoteSHA != want.RemoteSHA || got.RemoteDate != want.RemoteDate {
+	if got == nil || got.RemoteSHA != want.RemoteSHA || got.RemoteDate != want.RemoteDate || got.RemoteVersion != want.RemoteVersion {
 		t.Fatalf("cache = %+v", got)
 	}
 }

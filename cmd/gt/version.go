@@ -35,7 +35,14 @@ func versionInfo(args []string) {
 
 // writeVersionDetail 输出版本细节，抽成独立函数便于测试。
 func writeVersionDetail(w io.Writer, exePath string) {
-	fmt.Fprintf(w, "  提交:     %s\n", valueOr(gt.EffectiveCommit(), "未知"))
+	commit := gt.EffectiveCommit()
+	if commit == "" {
+		// go install pkg@tag 构建没有 VCS 信息，但模块版本可用
+		if v := gt.EffectiveVersion(); v != "" {
+			commit = "未知（模块版本 " + v + "）"
+		}
+	}
+	fmt.Fprintf(w, "  提交:     %s\n", valueOr(commit, "未知"))
 	fmt.Fprintf(w, "  提交时间: %s\n", formatCommitTime(gt.EffectiveCommitTime()))
 	fmt.Fprintf(w, "  源码:     %s\n", valueOr(gt.SourceDir, "未注入（go install @version 无此信息）"))
 	fmt.Fprintf(w, "  命令:     %s\n", valueOr(exePath, "未知"))
