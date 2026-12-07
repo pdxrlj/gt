@@ -1,4 +1,4 @@
-module github.com/pdxrlj/gt_template
+module github.com/pdxrlj/gt
 
 go 1.27.1
 

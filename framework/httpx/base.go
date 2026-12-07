@@ -14,7 +14,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"github.com/pdxrlj/gt_template/framework/logx"
+	"github.com/pdxrlj/gt/framework/logx"
 )
 
 const logModule = "httpx"

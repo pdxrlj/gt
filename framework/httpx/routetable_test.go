@@ -42,6 +42,24 @@ func TestRouteTableMiddlewarePrintsOnce(t *testing.T) {
 	}
 }
 
+// 验证 PrintRoutesOnce 只输出一次，Server 启动时已打印则请求不再重复。
+func TestPrintRoutesOnce(t *testing.T) {
+	var buf bytes.Buffer
+	e := New(WithRouteWriter(&buf))
+	e.Raw(http.MethodGet, "/healthz", Health)
+
+	e.PrintRoutesOnce(":8080")
+	first := buf.String()
+	if !strings.Contains(first, "/healthz") || !strings.Contains(first, ":8080") {
+		t.Fatalf("首次打印失败:\n%s", first)
+	}
+	e.PrintRoutesOnce("127.0.0.1:9999")
+	serve(t, e, http.MethodGet, "/healthz", "")
+	if buf.String() != first {
+		t.Fatalf("PrintRoutesOnce 后不应重复打印:\n%s", buf.String())
+	}
+}
+
 // 验证原生路由与未注册路由同样会触发路由表打印。
 func TestRouteTableTriggeredByRawAndNotFound(t *testing.T) {
 	var buf bytes.Buffer
@@ -72,6 +90,63 @@ func TestWithoutRouteTable(t *testing.T) {
 	e.PrintRoutes(":8080")
 	if !strings.Contains(buf.String(), "/healthz") || !strings.Contains(buf.String(), ":8080") {
 		t.Fatalf("手工打印路由表失败:\n%s", buf.String())
+	}
+}
+
+// 验证路由表对齐：所有表格行显示宽度一致、表头下仅一条数据分隔线、
+// 短路径行也会补齐列宽（历史 bug：/healthz 行不补空格导致错位）。
+func TestRenderRouteTableAlignment(t *testing.T) {
+	e := New(WithoutRouteTable())
+	e.GET("/api/v1/hello", func(ctx *Context, r bindReq) (*Response[bindRes], error) {
+		return OK(bindRes{Message: "ok"}), nil
+	})
+	e.Raw(http.MethodGet, "/healthz", Health)
+
+	table, count := e.renderRouteTable(":18099")
+	if count != 2 {
+		t.Fatalf("路由条数 = %d，应为 2", count)
+	}
+	lines := strings.Split(strings.TrimRight(table, "\n"), "\n")
+	// 标题行 + 上边框 + 表头 + 表头分隔线 + 2 行数据 + 下边框
+	if len(lines) != 7 {
+		t.Fatalf("表格行数 = %d，应为 7:\n%s", len(lines), table)
+	}
+	if !strings.HasPrefix(lines[0], "ADDRESS") || !strings.Contains(lines[0], ":18099") {
+		t.Errorf("标题行缺少监听地址: %q", lines[0])
+	}
+
+	separators := 0
+	for _, line := range lines[1:] {
+		if strings.Contains(line, "├") {
+			separators++
+		}
+		if w := displayWidth(line); w != displayWidth(lines[1]) {
+			t.Errorf("行显示宽度 %d 与表体 %d 不一致: %q", w, displayWidth(lines[1]), line)
+		}
+	}
+	if separators != 1 {
+		t.Errorf("表头下分隔线 = %d 条，应为 1 条", separators)
+	}
+	for _, line := range lines[4:6] {
+		if !strings.HasPrefix(line, "│ ") || !strings.HasSuffix(line, " │") {
+			t.Errorf("数据行未正确补齐列宽: %q", line)
+		}
+	}
+}
+
+// 验证 displayWidth：ANSI 转义不计宽，CJK 全角字符计 2。
+func TestDisplayWidth(t *testing.T) {
+	cases := map[string]int{
+		"hello":             5,
+		"│":                 1,
+		"\x1b[36mOK\x1b[0m": 2,
+		"路由表":               6,
+		"混合abc":             7,
+	}
+	for in, want := range cases {
+		if got := displayWidth(in); got != want {
+			t.Errorf("displayWidth(%q) = %d，应为 %d", in, got, want)
+		}
 	}
 }
 

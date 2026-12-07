@@ -114,7 +114,7 @@ func findInModuleCache() string {
 	}
 	var candidates []string
 	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), "gt_template@") {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "gt@") {
 			continue
 		}
 		dir := filepath.Join(root, e.Name())

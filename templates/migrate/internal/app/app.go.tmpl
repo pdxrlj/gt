@@ -1,0 +1,33 @@
+// Package app 负责组装依赖与编排启动流程。
+package app
+
+import (
+	"context"
+
+	appconfig "{{.Module}}/internal/config"
+	"{{.Module}}/internal/framework/httpx"
+	"{{.Module}}/internal/framework/logx"
+	interfaceshttp "{{.Module}}/internal/interfaces/http"
+)
+
+func Run(ctx context.Context) error {
+	cfg, err := appconfig.Load()
+	if err != nil {
+		logx.Init(logx.Config{App: "{{.Name}}"})
+		logx.At(ctx, "app", logx.EventInit, "配置加载失败").Err(err).Error()
+		return err
+	}
+
+	logx.Init(logx.Config{App: cfg.App.Name, Level: cfg.Log.Level, Format: cfg.Log.Format})
+	logx.At(ctx, "app", logx.EventInit, "项目启动").Str("addr", cfg.Addr()).Info()
+
+	router := httpx.New()
+	interfaceshttp.RegisterRoutes(router)
+
+	srv := httpx.NewServer(router, httpx.ServerOptions{Addr: cfg.Addr()})
+	if err := srv.Start(ctx); err != nil {
+		logx.At(ctx, "app", logx.EventServerStop, "服务退出").Err(err).Error()
+		return err
+	}
+	return nil
+}

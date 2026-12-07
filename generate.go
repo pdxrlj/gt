@@ -121,7 +121,14 @@ func writeFiles(root string, files map[string][]byte) error {
 	return nil
 }
 
-// renderFramework 返回框架源码，模块路径已替换为 opts.Module。
+// frameworkImportPrefix 是本仓库 framework 包的 import 前缀（含左引号），
+// 生成项目时整体替换为目标模块的 internal/framework 路径。
+// 若 go.mod 模块名变更，必须同步更新此处，否则生成项目的 import 会指向不存在的模块。
+const frameworkImportPrefix = `"github.com/pdxrlj/gt/framework/`
+
+// renderFramework 返回框架源码，模块路径已替换为 module。
+// 框架的 *_test.go 不随框架复制进生成项目：测试是本仓库的开发资产，
+// 混进用户项目只会造成噪音。
 func renderFramework(module string) (map[string][]byte, error) {
 	files := make(map[string][]byte)
 	err := fs.WalkDir(frameworkFS, "framework", func(path string, d fs.DirEntry, err error) error {
@@ -131,18 +138,21 @@ func renderFramework(module string) (map[string][]byte, error) {
 		if d.IsDir() {
 			return nil
 		}
+		name := filepath.ToSlash(path)
+		if strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
 		data, err := frameworkFS.ReadFile(path)
 		if err != nil {
 			return fmt.Errorf("读取框架文件 %s 失败: %w", path, err)
 		}
-		// 框架源码在本仓库以 github.com/pdxrlj/gt_template/framework 编译；
+		// 框架源码在本仓库以 github.com/pdxrlj/gt/framework 编译；
 		// 生成项目中放到 internal/framework，替换为项目自己的完整路径。
 		data = bytes.ReplaceAll(data,
-			[]byte(`"github.com/pdxrlj/gt_template/framework/`),
+			[]byte(frameworkImportPrefix),
 			[]byte(`"`+module+`/internal/framework/`))
 		// 源路径 framework/xxx 在生成项目中放到 internal/framework/xxx。
-		rel := "internal/" + filepath.ToSlash(path)
-		files[rel] = data
+		files["internal/"+name] = data
 		return nil
 	})
 	return files, err

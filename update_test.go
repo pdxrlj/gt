@@ -229,5 +229,5 @@ func TestGenerateWritesManifest(t *testing.T) {
 	if _, ok := m.Files["cmd/app/main.go"]; !ok {
 		t.Fatal("manifest 未记录模板文件")
 	}
-	assertNotContains(t, filepath.Join(opts.Target, manifestName), "github.com/pdxrlj/gt_template")
+	assertNotContains(t, filepath.Join(opts.Target, manifestName), "github.com/pdxrlj/gt")
 }

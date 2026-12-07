@@ -4,7 +4,7 @@
 SRC_DIR := $(shell pwd)
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null)
 COMMIT_TIME := $(shell git log -1 --format=%cI 2>/dev/null)
-LDFLAGS := -X github.com/pdxrlj/gt_template.SourceDir=$(SRC_DIR) -X github.com/pdxrlj/gt_template.Commit=$(COMMIT) -X github.com/pdxrlj/gt_template.CommitTime=$(COMMIT_TIME)
+LDFLAGS := -X github.com/pdxrlj/gt.SourceDir=$(SRC_DIR) -X github.com/pdxrlj/gt.Commit=$(COMMIT) -X github.com/pdxrlj/gt.CommitTime=$(COMMIT_TIME)
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o gt.exe ./cmd/gt
@@ -21,4 +21,4 @@ example:
 	go run ./examples/tour
 
 clean:
-	rm -f gt.exe
+	rm -f gt.exe tour.exe

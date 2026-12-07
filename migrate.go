@@ -3,10 +3,12 @@ package gt
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"text/template"
 	"time"
 )
 
@@ -85,10 +87,9 @@ func Migrate(opts MigrateOptions) (*MigrateResult, error) {
 	}
 
 	// 需要写入的新文件：入口、组装层、迁移说明。
-	files := map[string][]byte{
-		"cmd/app/main.go":     []byte(renderMigrateMain(module)),
-		"internal/app/app.go": []byte(renderMigrateApp(module, name)),
-		"MIGRATION.md":        []byte(renderMigrationDoc(name)),
+	files, err := renderMigrateFiles(module, name)
+	if err != nil {
+		return nil, err
 	}
 	for rel := range files {
 		result.Written = append(result.Written, rel)
@@ -278,93 +279,39 @@ func copyDir(src, dst string) error {
 	})
 }
 
-func renderMigrateMain(module string) string {
-	return fmt.Sprintf(`package main
+// renderMigrateFiles 渲染 migrate 写入的三个文件：入口、组装层、迁移说明。
+// 模板在 templates/migrate/ 下，文件路径即目标相对路径（去掉 .tmpl 后缀）。
+func renderMigrateFiles(module, name string) (map[string][]byte, error) {
+	data := struct {
+		Module string
+		Name   string
+	}{Module: module, Name: name}
 
-import (
-	"context"
-	"os"
-	"os/signal"
-	"syscall"
-
-	"%s/internal/app"
-)
-
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	if err := app.Run(ctx); err != nil {
-		os.Exit(1)
-	}
-}
-`, module)
-}
-
-// renderMigrateApp 生成的组装层兼容旧结构的 RegisterRoutes（无 handler 参数）。
-func renderMigrateApp(module, name string) string {
-	return fmt.Sprintf(`// Package app 负责组装依赖与编排启动流程。
-package app
-
-import (
-	"context"
-
-	appconfig "%s/internal/config"
-	"%s/internal/framework/httpx"
-	"%s/internal/framework/logx"
-	interfaceshttp "%s/internal/interfaces/http"
-)
-
-func Run(ctx context.Context) error {
-	cfg, err := appconfig.Load()
-	if err != nil {
-		logx.Init(logx.Config{App: "%s"})
-		logx.At(ctx, "app", logx.EventInit, "配置加载失败").Err(err).Error()
-		return err
-	}
-
-	logx.Init(logx.Config{App: cfg.App.Name, Level: cfg.Log.Level, Format: cfg.Log.Format})
-	logx.At(ctx, "app", logx.EventInit, "项目启动").Str("addr", cfg.Addr()).Info()
-
-	router := httpx.New()
-	interfaceshttp.RegisterRoutes(router)
-
-	srv := httpx.NewServer(router, httpx.ServerOptions{Addr: cfg.Addr()})
-	if err := srv.Start(ctx); err != nil {
-		logx.At(ctx, "app", logx.EventServerStop, "服务退出").Err(err).Error()
-		return err
-	}
-	return nil
-}
-`, module, module, module, module, name)
-}
-
-func renderMigrationDoc(name string) string {
-	return fmt.Sprintf(`# %s 目录迁移说明
-
-项目已从旧结构迁移到 gt 标准分层结构：
-
-- `+"`framework/`"+` → `+"`internal/framework/`"+`
-- `+"`config/config.go`"+` → `+"`internal/config/config.go`"+`
-- `+"`server/http/`"+` → `+"`internal/interfaces/http/`"+`
-- 根目录 `+"`main.go`"+` → `+"`cmd/app/main.go`"+`，新增 `+"`internal/app/app.go`"+` 负责组装
-
-业务代码原样保留在 `+"`internal/interfaces/http/`"+` 下，import 路径已自动改写，
-迁移后可直接编译运行。原始文件备份在 `+"`.gt-backup/migrate-*`"+` 目录。
-
-## 后续可选：拆分到领域分层
-
-新生成的项目采用 `+"`domain / application / infrastructure / interfaces`"+` 四层结构。
-要把现有业务模块拆过去，按以下步骤：
-
-1. 在 `+"`internal/domain/<模块>`"+` 定义实体、仓储接口与领域服务
-2. 把业务逻辑从 Handler 移到领域服务，Handler 只留参数绑定与响应封装
-3. 在 `+"`internal/application/<模块>`"+` 编写用例编排
-4. 在 `+"`internal/infrastructure/persistence/<模块>`"+` 实现仓储接口
-5. 在 `+"`internal/app/app.go`"+` 里替换依赖组装
-
-可参考 `+"`gt new demo`"+` 生成的新项目结构。
-`, name)
+	files := make(map[string][]byte)
+	err := fs.WalkDir(migrateFS, "templates/migrate", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		raw, err := migrateFS.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("读取迁移模板 %s 失败: %w", path, err)
+		}
+		tmpl, err := template.New(filepath.Base(path)).Parse(string(raw))
+		if err != nil {
+			return fmt.Errorf("解析迁移模板 %s 失败: %w", path, err)
+		}
+		var rendered bytes.Buffer
+		if err := tmpl.Execute(&rendered, data); err != nil {
+			return fmt.Errorf("渲染迁移模板 %s 失败: %w", path, err)
+		}
+		rel := strings.TrimPrefix(filepath.ToSlash(path), "templates/migrate/")
+		files[strings.TrimSuffix(rel, ".tmpl")] = rendered.Bytes()
+		return nil
+	})
+	return files, err
 }
 
 // writeProjectDocs 用当前模板覆盖工程化文件，让老项目也拿到新文档。

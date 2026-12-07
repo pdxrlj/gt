@@ -49,12 +49,14 @@ func (b *Base) EnableRouteTable() {
 // RouteTableEnabled 返回路由表中间件是否开启。
 func (b *Base) RouteTableEnabled() bool { return b.routeTable }
 
-// routeTableMiddleware 是默认中间件：首个请求到达时打印一次完整路由表，之后不再重复输出。
+// routeTableMiddleware 是兜底：若服务启动时未打印路由表（例如直接使用 Base 而非 Server），
+// 首个请求到达时打印一次。Server.Start 会先调用 PrintRoutesOnce 占用这一次机会，
+// 因此正常启动时路由表在服务就绪阶段输出，请求不会再重复打印。
 // 放在 echo 层而不是框架 Middleware，是为了让 Raw 原生路由与 404 也能触发。
 func (b *Base) routeTableMiddleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			b.routeOnce.Do(func() { b.PrintRoutes(requestHost(c)) })
+			b.PrintRoutesOnce(requestHost(c))
 			return next(c)
 		}
 	}

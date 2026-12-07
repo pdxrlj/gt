@@ -55,4 +55,4 @@ func EffectiveCommitTime() string {
 }
 
 // checkURL 是版本检查接口，返回最新 commit 信息。
-const checkURL = "https://api.github.com/repos/pdxrlj/gt_template/commits/master"
+const checkURL = "https://api.github.com/repos/pdxrlj/gt/commits/master"

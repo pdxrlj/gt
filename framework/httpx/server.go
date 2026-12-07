@@ -8,7 +8,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"github.com/pdxrlj/gt_template/framework/logx"
+	"github.com/pdxrlj/gt/framework/logx"
 )
 
 const (
@@ -41,7 +41,7 @@ func (o ServerOptions) withDefaults() ServerOptions {
 }
 
 // Server 封装启动、优雅关闭与统一的生命周期日志。
-// 路由表由默认开启的路由表中间件在首个请求时打印，这里不再重复输出。
+// 启动时立即打印一次路由表；若关闭了路由表功能则不打印。
 type Server struct {
 	base *Base
 	opts ServerOptions
@@ -64,6 +64,9 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 
 	logx.At(ctx, logModule, logx.EventServerStart, "HTTP 服务启动").Str(logx.KeyAddr, s.opts.Addr).Info()
+	if s.base.RouteTableEnabled() {
+		s.base.PrintRoutesOnce(s.opts.Addr)
+	}
 
 	// 直接使用标准库 http.Server，避免 echo 默认无超时导致慢连接长期占用。
 	srv := &http.Server{

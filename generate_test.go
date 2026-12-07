@@ -55,12 +55,40 @@ func TestGenerateProject(t *testing.T) {
 	assertContains(t, filepath.Join(opts.Target, "cmd", "app", "main.go"), `"demo-api/internal/app"`)
 	assertContains(t, filepath.Join(opts.Target, "internal", "app", "app.go"), `"demo-api/internal/framework/httpx"`)
 	assertContains(t, filepath.Join(opts.Target, "internal", "framework", "httpx", "base.go"), `"demo-api/internal/framework/logx"`)
-	assertNotContains(t, filepath.Join(opts.Target, "internal", "framework", "httpx", "base.go"), `"github.com/pdxrlj/gt_template/framework/`)
+	assertNotContains(t, filepath.Join(opts.Target, "internal", "framework", "httpx", "base.go"), `"github.com/pdxrlj/gt/framework/`)
 	assertContains(t, filepath.Join(opts.Target, ".gitignore"), "/demo-api")
 	assertContains(t, filepath.Join(opts.Target, "config", "app.base.yaml"), "port: ${APP_PORT:8080}")
 	assertContains(t, filepath.Join(opts.Target, "internal", "config", "config.go"), `config:"name"`)
 	assertContains(t, filepath.Join(opts.Target, "internal", "interfaces", "http", "server.go"), "httpx.Health")
 	assertContains(t, filepath.Join(opts.Target, "internal", "interfaces", "http", "hello", "handler.go"), "httpx.ErrBadRequest")
+
+	// 框架的 *_test.go 不应混入生成项目。
+	for _, file := range []string{
+		"internal/framework/httpx/base_test.go",
+		"internal/framework/logx/logx_test.go",
+		"internal/framework/config/config_test.go",
+	} {
+		if _, err := os.Stat(filepath.Join(opts.Target, filepath.FromSlash(file))); err == nil {
+			t.Errorf("框架测试文件不应生成: %s", file)
+		}
+	}
+
+	// 硬断言：生成项目里不得残留本工具的模块路径（import 替换必须全部生效）。
+	if err := filepath.WalkDir(opts.Target, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), "github.com/pdxrlj/gt") {
+			t.Errorf("%s 残留工具模块路径 github.com/pdxrlj/gt", path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := Generate(&opts); err == nil {
 		t.Fatal("second generation into non-empty dir must fail")

@@ -1,0 +1,24 @@
+# {{.Name}} 目录迁移说明
+
+项目已从旧结构迁移到 gt 标准分层结构：
+
+- `framework/` → `internal/framework/`
+- `config/config.go` → `internal/config/config.go`
+- `server/http` → `internal/interfaces/http`
+- 根目录 `main.go` → `cmd/app/main.go`，新增 `internal/app/app.go` 负责组装
+
+业务代码原样保留在 `internal/interfaces/http/` 下，import 路径已自动改写，
+迁移后可直接编译运行。原始文件备份在 `.gt-backup/migrate-*` 目录。
+
+## 后续可选：拆分到领域分层
+
+新生成的项目采用 `domain / application / infrastructure / interfaces` 四层结构。
+要把现有业务模块拆过去，按以下步骤：
+
+1. 在 `internal/domain/<模块>` 定义实体、仓储接口与领域服务
+2. 把业务逻辑从 Handler 移到领域服务，Handler 只留参数绑定与响应封装
+3. 在 `internal/application/<模块>` 编写用例编排
+4. 在 `internal/infrastructure/persistence/<模块>` 实现仓储接口
+5. 在 `internal/app/app.go` 里替换依赖组装
+
+可参考 `gt new demo` 生成的新项目结构。
