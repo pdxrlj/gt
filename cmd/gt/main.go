@@ -71,9 +71,9 @@ func versionInfo(args []string) {
 
 // writeVersionDetail 输出版本细节，抽成独立函数便于测试。
 func writeVersionDetail(w io.Writer, exePath string) {
-	fmt.Fprintf(w, "  提交:     %s\n", valueOr(gt.Commit, "未注入"))
-	fmt.Fprintf(w, "  提交时间: %s\n", valueOr(gt.CommitTime, "未注入"))
-	fmt.Fprintf(w, "  源码:     %s\n", valueOr(gt.SourceDir, "未注入"))
+	fmt.Fprintf(w, "  提交:     %s\n", valueOr(gt.EffectiveCommit(), "未知"))
+	fmt.Fprintf(w, "  提交时间: %s\n", valueOr(gt.EffectiveCommitTime(), "未知"))
+	fmt.Fprintf(w, "  源码:     %s\n", valueOr(gt.SourceDir, "未注入（go install @version 无此信息）"))
 	fmt.Fprintf(w, "  命令:     %s\n", valueOr(exePath, "未知"))
 	fmt.Fprintf(w, "  Go:       %s %s/%s\n", runtime.Version(), runtime.GOOS, runtime.GOARCH)
 }

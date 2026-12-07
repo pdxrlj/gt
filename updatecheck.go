@@ -47,20 +47,21 @@ func CheckUpdate() *UpdateNotice {
 		strings.EqualFold(os.Getenv("GT_NO_UPDATE_CHECK"), "true") {
 		return nil
 	}
-	if Commit == "" {
-		return nil // 没有注入 commit 就无法比对，静默跳过
+	current := EffectiveCommit()
+	if current == "" {
+		return nil // 既无注入也无 build info，无法比对，静默跳过
 	}
 
 	cachePath := updateCachePath()
 	cache := loadCheckCache(cachePath)
 	if cache != nil && time.Since(cache.CheckedAt) < checkInterval {
-		return noticeFromCache(cache)
+		return noticeFromCache(cache, current)
 	}
 	if cache == nil {
 		cache = &checkCache{}
 	}
 
-	notice, ok := fetchUpdate()
+	notice, ok := fetchUpdate(current)
 	now := time.Now()
 	if !ok {
 		// 网络失败不更新缓存，下次启动立即重试。
@@ -73,20 +74,20 @@ func CheckUpdate() *UpdateNotice {
 	return notice
 }
 
-func noticeFromCache(cache *checkCache) *UpdateNotice {
-	if cache.RemoteSHA == "" || sameCommit(cache.RemoteSHA, Commit) {
+func noticeFromCache(cache *checkCache, current string) *UpdateNotice {
+	if cache.RemoteSHA == "" || sameCommit(cache.RemoteSHA, current) {
 		return nil
 	}
 	return &UpdateNotice{
 		RemoteSHA:  cache.RemoteSHA,
 		RemoteDate: cache.RemoteDate,
-		CurrentSHA: Commit,
+		CurrentSHA: current,
 		Available:  true,
 	}
 }
 
 // fetchUpdate 请求 GitHub API。ok 表示请求成功，notice.Available 表示远程更新。
-func fetchUpdate() (*UpdateNotice, bool) {
+func fetchUpdate(current string) (*UpdateNotice, bool) {
 	client := &http.Client{Timeout: checkTimeout}
 	resp, err := client.Get(checkURL)
 	if err != nil {
@@ -107,15 +108,15 @@ func fetchUpdate() (*UpdateNotice, bool) {
 	notice := &UpdateNotice{
 		RemoteSHA:  commit.SHA,
 		RemoteDate: commit.Commit.Committer.Date,
-		CurrentSHA: Commit,
+		CurrentSHA: current,
 		Available:  false,
 	}
-	if sameCommit(commit.SHA, Commit) {
+	if sameCommit(commit.SHA, current) {
 		return notice, true
 	}
 	// GitHub API 有 CDN 缓存，刚推送完可能拿到旧 commit。
-	// 用构建时注入的提交时间兜底：本地更新就不提示，避免刚升级完反而收到升级提示。
-	if localAfterRemote(CommitTime, commit.Commit.Committer.Date) {
+	// 用构建时注入（或 build info）的提交时间兜底：本地更新就不提示，避免刚升级完反而收到升级提示。
+	if localAfterRemote(EffectiveCommitTime(), commit.Commit.Committer.Date) {
 		// API 返回的是旧 commit（CDN 延迟），不要把它写进缓存，
 		// 否则接下来 24 小时都会拿旧 SHA 判断，造成持续误报。
 		return nil, false

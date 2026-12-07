@@ -24,15 +24,20 @@ func TestUpdateNoticeFormat(t *testing.T) {
 }
 
 func TestNoticeFromCache(t *testing.T) {
-	old := Commit
-	Commit = "1234567"
-	t.Cleanup(func() { Commit = old })
-
-	if noticeFromCache(&checkCache{RemoteSHA: "1234567"}) != nil {
+	if noticeFromCache(&checkCache{RemoteSHA: "1234567"}, "1234567") != nil {
 		t.Fatal("相同 commit 不应提示")
 	}
-	if noticeFromCache(&checkCache{RemoteSHA: "abcdef1"}) == nil {
+	if noticeFromCache(&checkCache{RemoteSHA: "abcdef1"}, "1234567") == nil {
 		t.Fatal("不同 commit 应提示")
+	}
+}
+
+func TestEffectiveCommitPrefersInjected(t *testing.T) {
+	old := Commit
+	Commit = "abcdef0"
+	t.Cleanup(func() { Commit = old })
+	if got := EffectiveCommit(); got != "abcdef0" {
+		t.Fatalf("注入值应优先，得到 %q", got)
 	}
 }
 
@@ -54,16 +59,6 @@ func TestCheckUpdateDisabled(t *testing.T) {
 	t.Setenv("GT_NO_UPDATE_CHECK", "1")
 	if got := CheckUpdate(); got != nil {
 		t.Fatalf("关闭后仍返回提示: %+v", got)
-	}
-}
-
-func TestCheckUpdateWithoutCommit(t *testing.T) {
-	old := Commit
-	Commit = ""
-	t.Cleanup(func() { Commit = old })
-	t.Setenv("GT_NO_UPDATE_CHECK", "")
-	if got := CheckUpdate(); got != nil {
-		t.Fatalf("无 commit 应静默: %+v", got)
 	}
 }
 
