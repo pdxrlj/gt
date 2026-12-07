@@ -56,17 +56,19 @@ func CheckUpdate() *UpdateNotice {
 	if cache != nil && time.Since(cache.CheckedAt) < checkInterval {
 		return noticeFromCache(cache)
 	}
-
-	notice := fetchUpdate()
-	now := time.Now()
 	if cache == nil {
 		cache = &checkCache{}
 	}
-	cache.CheckedAt = now
-	if notice != nil {
-		cache.RemoteSHA = notice.RemoteSHA
-		cache.RemoteDate = notice.RemoteDate
+
+	notice, ok := fetchUpdate()
+	now := time.Now()
+	if !ok {
+		// 网络失败不更新缓存，下次启动立即重试。
+		return nil
 	}
+	cache.CheckedAt = now
+	cache.RemoteSHA = notice.RemoteSHA
+	cache.RemoteDate = notice.RemoteDate
 	saveCheckCache(cachePath, cache)
 	return notice
 }
@@ -83,33 +85,32 @@ func noticeFromCache(cache *checkCache) *UpdateNotice {
 	}
 }
 
-func fetchUpdate() *UpdateNotice {
+// fetchUpdate 请求 GitHub API。ok 表示请求成功，notice.Available 表示远程更新。
+func fetchUpdate() (*UpdateNotice, bool) {
 	client := &http.Client{Timeout: checkTimeout}
 	resp, err := client.Get(checkURL)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil
+		return nil, false
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	var commit githubCommit
 	if err := json.Unmarshal(body, &commit); err != nil || commit.SHA == "" {
-		return nil
+		return nil, false
 	}
-	if strings.HasPrefix(commit.SHA, Commit) || strings.HasPrefix(Commit, commit.SHA) {
-		return nil
-	}
-	return &UpdateNotice{
+	notice := &UpdateNotice{
 		RemoteSHA:  commit.SHA,
 		RemoteDate: commit.Commit.Committer.Date,
 		CurrentSHA: Commit,
-		Available:  true,
+		Available:  !strings.HasPrefix(commit.SHA, Commit) && !strings.HasPrefix(Commit, commit.SHA),
 	}
+	return notice, true
 }
 
 // FormatNotice 返回给终端的升级提示。
