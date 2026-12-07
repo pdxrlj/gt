@@ -70,6 +70,11 @@ type Config struct {
 	Output    io.Writer
 	// DisableCaller 关闭自动记录的 caller 字段（默认开启）。
 	DisableCaller bool
+	// TimeFormat 时间格式，默认 "2006-01-02 15:04:05"；需要毫秒可用 "2006-01-02 15:04:05.000"。
+	TimeFormat string
+	// Color 控制 ANSI 着色：auto（默认，仅终端）、always、never。
+	// 文本模式下 INFO 青色、WARN 黄色、ERROR 红色、DEBUG 灰色；JSON 模式不受影响。
+	Color string
 }
 
 // pkgPath 是 logx 自身的包路径，用于在栈回溯时跳过框架内部栈帧。
@@ -101,12 +106,23 @@ func New(cfg Config) *slog.Logger {
 		}
 	}
 	opts := &slog.HandlerOptions{Level: level, AddSource: cfg.AddSource}
+	timeFormat := cfg.TimeFormat
+	if timeFormat == "" {
+		timeFormat = DefaultTimeFormat
+	}
 
 	var handler slog.Handler
 	if strings.EqualFold(cfg.Format, "json") {
+		// JSON 输出保持机器可读：格式化时间，但不注入 ANSI 控制码。
+		opts.ReplaceAttr = func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) == 0 && a.Key == slog.TimeKey && a.Value.Kind() == slog.KindTime {
+				return slog.String(slog.TimeKey, a.Value.Time().Format(timeFormat))
+			}
+			return a
+		}
 		handler = slog.NewJSONHandler(output, opts)
 	} else {
-		handler = slog.NewTextHandler(output, opts)
+		handler = slog.NewTextHandler(newPrettyWriter(output, timeFormat, cfg.Color), opts)
 	}
 
 	logger := slog.New(handler)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -210,6 +211,73 @@ func TestTerminalReturnsEntry(t *testing.T) {
 	}
 }
 
+// 验证文本日志的时间格式与级别对齐，且不输出 ANSI 控制码。
+func TestPrettyTextFormat(t *testing.T) {
+	var buf bytes.Buffer
+	previous := slog.Default()
+	Init(Config{App: "test", Format: "text", Color: "never", Output: &buf})
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	Info(context.Background(), "m", Event("e"), "格式化日志")
+	Error(context.Background(), "m", Event("e2"), "错误日志", errorsNew("boom"))
+
+	got := buf.String()
+	if !strings.Contains(got, "time=") || !strings.Contains(got, " level=INFO  ") {
+		t.Fatalf("级别未对齐: %q", got)
+	}
+	if strings.Contains(got, "T1") || strings.Contains(got, "+08:00") {
+		t.Fatalf("时间仍是 RFC3339: %q", got)
+	}
+	if strings.Contains(got, "\x1b[") {
+		t.Fatalf("Color=never 不应有 ANSI: %q", got)
+	}
+	// 形如 time=2026-12-07 17:04:49
+	re := `time=\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}`
+	if matched, _ := regexp.MatchString(re, got); !matched {
+		t.Fatalf("时间格式不符: %q", got)
+	}
+}
+
+// 验证 Color=always 时各级别着色，INFO 是轻度高亮（青色）。
+func TestPrettyColorAlways(t *testing.T) {
+	var buf bytes.Buffer
+	previous := slog.Default()
+	Init(Config{App: "test", Format: "text", Color: "always", Output: &buf})
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	Info(context.Background(), "m", Event("e"), "信息")
+	Error(context.Background(), "m", Event("e2"), "错误", errorsNew("boom"))
+
+	got := buf.String()
+	if !strings.Contains(got, colorInfo+"INFO "+colorReset) {
+		t.Fatalf("INFO 未高亮: %q", got)
+	}
+	if !strings.Contains(got, colorError+"ERROR"+colorReset) {
+		t.Fatalf("ERROR 未标红: %q", got)
+	}
+}
+
+// 验证 JSON 模式时间被格式化但不注入颜色，仍是合法 JSON。
+func TestJSONTimeFormatWithoutColor(t *testing.T) {
+	var buf bytes.Buffer
+	previous := slog.Default()
+	Init(Config{App: "test", Format: "json", Color: "always", TimeFormat: "2006-01-02 15:04:05.000", Output: &buf})
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	Info(context.Background(), "m", Event("e"), "json 日志")
+
+	logs := decodeLines(t, buf.String())
+	if len(logs) != 1 {
+		t.Fatalf("log lines = %d, want 1", len(logs))
+	}
+	tm, _ := logs[0]["time"].(string)
+	if matched, _ := regexp.MatchString(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$`, tm); !matched {
+		t.Fatalf("time = %q", tm)
+	}
+	if strings.Contains(buf.String(), "\x1b[") {
+		t.Fatalf("JSON 不应有 ANSI: %q", buf.String())
+	}
+}
 func TestNilContextAndEntryAreSafe(t *testing.T) {
 	var buf bytes.Buffer
 	previous := slog.Default()

@@ -31,7 +31,7 @@ func NewProject(name string) (ProjectOptions, error) {
 	return ProjectOptions{Name: name, Module: name, Tidy: true}, nil
 }
 
-// Generate 复制框架源码并渲染项目模板，并把实际目录写回 opts.Target。
+// Generate 复制框架源码并渲染项目模板，写入清单，并把实际目录写回 opts.Target。
 func Generate(opts *ProjectOptions) error {
 	if opts.Name == "" {
 		return fmt.Errorf("项目名不能为空")
@@ -63,12 +63,23 @@ func Generate(opts *ProjectOptions) error {
 	}
 	opts.Target = target
 
-	if err := copyFramework(target, opts.Module); err != nil {
+	files, err := renderAll(*opts)
+	if err != nil {
 		return err
 	}
-	if err := renderTemplates(target, *opts); err != nil {
+	if err := writeFiles(target, files); err != nil {
 		return err
 	}
+
+	m := newManifest(opts.Module)
+	m.Name = opts.Name
+	for rel, data := range files {
+		m.Files[rel] = fingerprint(data)
+	}
+	if err := saveManifest(target, m); err != nil {
+		return err
+	}
+
 	if opts.Tidy {
 		cmd := exec.Command("go", "mod", "tidy")
 		cmd.Dir = target
@@ -79,8 +90,41 @@ func Generate(opts *ProjectOptions) error {
 	return nil
 }
 
-func copyFramework(target, module string) error {
-	return fs.WalkDir(frameworkFS, "framework", func(path string, d fs.DirEntry, err error) error {
+// renderAll 返回一次生成涉及的全部文件：相对路径 -> 内容。
+// new 与 update 共用，保证更新时用的是当前命令内嵌的最新框架与模板。
+func renderAll(opts ProjectOptions) (map[string][]byte, error) {
+	files, err := renderFramework(opts.Module)
+	if err != nil {
+		return nil, err
+	}
+	tmplFiles, err := renderTemplates(opts)
+	if err != nil {
+		return nil, err
+	}
+	for rel, data := range tmplFiles {
+		files[rel] = data
+	}
+	return files, nil
+}
+
+// writeFiles 把文件 map 写到目标目录。
+func writeFiles(root string, files map[string][]byte) error {
+	for _, rel := range sortedKeys(files) {
+		dest := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dest, files[rel], 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// renderFramework 返回框架源码，模块路径已替换为 opts.Module。
+func renderFramework(module string) (map[string][]byte, error) {
+	files := make(map[string][]byte)
+	err := fs.WalkDir(frameworkFS, "framework", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -93,16 +137,14 @@ func copyFramework(target, module string) error {
 		}
 		// 框架源码在本仓库以 github.com/pdxrlj/gt_template 编译；生成项目中替换为项目自己的 module。
 		data = bytes.ReplaceAll(data, []byte(`"github.com/pdxrlj/gt_template/framework/`), []byte(`"`+module+`/framework/`))
-
-		dest := filepath.Join(target, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(dest, data, 0o644)
+		files[path] = data
+		return nil
 	})
+	return files, err
 }
 
-func renderTemplates(target string, opts ProjectOptions) error {
+// renderTemplates 渲染项目模板，返回相对路径 -> 内容。
+func renderTemplates(opts ProjectOptions) (map[string][]byte, error) {
 	last := opts.Module
 	if i := strings.LastIndex(last, "/"); i >= 0 {
 		last = last[i+1:]
@@ -118,7 +160,8 @@ func renderTemplates(target string, opts ProjectOptions) error {
 		Package string
 	}{Module: opts.Module, Name: opts.Name, Package: pkg}
 
-	return fs.WalkDir(projectFS, "templates/project", func(path string, d fs.DirEntry, err error) error {
+	files := make(map[string][]byte)
+	err := fs.WalkDir(projectFS, "templates/project", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -146,10 +189,8 @@ func renderTemplates(target string, opts ProjectOptions) error {
 		case "env.example":
 			rel = ".env.example"
 		}
-		dest := filepath.Join(target, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(dest, rendered.Bytes(), 0o644)
+		files[rel] = rendered.Bytes()
+		return nil
 	})
+	return files, err
 }

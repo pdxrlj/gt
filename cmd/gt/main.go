@@ -10,8 +10,6 @@ import (
 	"github.com/pdxrlj/gt_template"
 )
 
-const version = "1.0.0"
-
 func main() {
 	if len(os.Args) < 2 {
 		usage(os.Stderr)
@@ -21,8 +19,12 @@ func main() {
 	switch os.Args[1] {
 	case "new":
 		newProject(os.Args[2:])
+	case "update":
+		updateProject(os.Args[2:])
+	case "upgrade":
+		upgradeTool(os.Args[2:])
 	case "version":
-		fmt.Println("gt", version)
+		fmt.Println("gt", gt.Version)
 	case "help", "-h", "--help":
 		usage(os.Stdout)
 	default:
@@ -37,7 +39,7 @@ func newProject(args []string) {
 	output := flags.String("o", "", "输出目录（默认当前目录）")
 	module := flags.String("module", "", "Go module 名（默认等于项目名）")
 	tidy := flags.Bool("tidy", true, "生成后执行 go mod tidy")
-	if err := flags.Parse(reorderFlags(args)); err != nil {
+	if err := flags.Parse(reorderFlags(args, nil)); err != nil {
 		os.Exit(2)
 	}
 	if flags.NArg() != 1 {
@@ -64,10 +66,106 @@ func newProject(args []string) {
 	fmt.Printf("项目 %s 已创建: %s\n", opts.Name, opts.Target)
 }
 
+func updateProject(args []string) {
+	flags := flag.NewFlagSet("update", flag.ContinueOnError)
+	path := flags.String("p", "", "项目目录（默认当前目录）")
+	templates := flags.Bool("templates", false, "同时更新模板文件（会跳过本地已修改的业务代码）")
+	noBackup := flags.Bool("no-backup", false, "不备份被覆盖的文件")
+	dryRun := flags.Bool("dry-run", false, "只报告改动，不写入")
+	force := flags.Bool("force", false, "覆盖本地已修改的文件")
+	if err := flags.Parse(reorderFlags(args, nil)); err != nil {
+		os.Exit(2)
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "gt update: 不接受位置参数，请用 -p 指定项目目录")
+		os.Exit(2)
+	}
+
+	result, err := gt.Update(gt.UpdateOptions{
+		Path:      *path,
+		Templates: *templates,
+		Backup:    !*noBackup,
+		DryRun:    *dryRun,
+		Force:     *force,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "gt update:", err)
+		os.Exit(1)
+	}
+
+	if *dryRun {
+		fmt.Printf("[试运行] 项目 %s  %s -> %s\n", result.Project, result.FromVersion, result.ToVersion)
+	} else {
+		fmt.Printf("项目 %s 已更新: %s -> %s\n", result.Project, result.FromVersion, result.ToVersion)
+	}
+	printChanges("框架", result.Framework)
+	printChanges("模板", result.Templates)
+	if result.BackupDir != "" {
+		fmt.Printf("备份目录: %s\n", result.BackupDir)
+	}
+	if result.SkippedByUser > 0 {
+		fmt.Printf("跳过 %d 个本地已修改的文件（如需强制覆盖加 -force）\n", result.SkippedByUser)
+	}
+}
+
+func printChanges(label string, changes []gt.FileChange) {
+	if len(changes) == 0 {
+		return
+	}
+	gt.SortChanges(changes)
+	visible := 0
+	for _, c := range changes {
+		if c.Action != "unchanged" {
+			visible++
+		}
+	}
+	if visible == 0 {
+		return
+	}
+	fmt.Printf("%s文件:\n", label)
+	for _, c := range changes {
+		if c.Action == "unchanged" {
+			continue // 无变化的不逐行显示，避免刷屏
+		}
+		detail := c.Reason
+		if detail == "" {
+			detail = c.Action
+		}
+		fmt.Printf("  %-10s %-40s %s\n", c.Action, c.Path, detail)
+	}
+}
+
+func upgradeTool(args []string) {
+	flags := flag.NewFlagSet("upgrade", flag.ContinueOnError)
+	from := flags.String("from", "", "gt 源码目录（默认自动查找）")
+	if err := flags.Parse(reorderFlags(args, nil)); err != nil {
+		os.Exit(2)
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "gt upgrade: 不接受位置参数，请用 -from 指定源码目录")
+		os.Exit(2)
+	}
+
+	result, err := gt.Upgrade(gt.UpgradeOptions{From: *from})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "gt upgrade:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("gt 已升级到 v%s\n", result.Version)
+	fmt.Printf("  源码: %s\n", result.Source)
+	fmt.Printf("  命令: %s\n", result.Binary)
+}
+
 // reorderFlags 让 flag 选项写在项目名前后都能生效（Go flag 默认遇到首个非 flag 参数即停止）。
-func reorderFlags(args []string) []string {
+func reorderFlags(args []string, boolFlags map[string]bool) []string {
 	var flagArgs, positionals []string
-	boolFlags := map[string]bool{"-tidy": true, "--tidy": true, "-h": true, "--help": true}
+	if boolFlags == nil {
+		boolFlags = make(map[string]bool)
+	}
+	// 布尔开关即使写成 -flag value 形式也不应吞掉后面的位置参数。
+	for name := range boolFlags {
+		boolFlags[name] = true
+	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") {
@@ -90,10 +188,19 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "用法:")
 	fmt.Fprintln(w, "  gt new [-o 目录] [-module 路径] [-tidy=false] <项目名>")
+	fmt.Fprintln(w, "  gt update [-p 项目目录] [-templates] [-dry-run] [-force] [-no-backup]")
+	fmt.Fprintln(w, "  gt upgrade [-from 源码目录]")
 	fmt.Fprintln(w, "  gt version")
 	fmt.Fprintln(w, "  gt help")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "update 默认只更新 framework/ 内未被你修改的文件，并先备份；")
+	fmt.Fprintln(w, "模板生成后的业务代码默认不动，需要时用 -templates。")
+	fmt.Fprintln(w, "upgrade 从源码重新构建并安装 gt 命令本身。")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "示例:")
 	fmt.Fprintln(w, "  gt new demo")
 	fmt.Fprintln(w, "  gt new demo -o D:/code -module github.com/me/demo")
+	fmt.Fprintln(w, "  cd my-project && gt update")
+	fmt.Fprintln(w, "  gt update -p D:/code/my-project -dry-run")
+	fmt.Fprintln(w, "  gt upgrade -from D:/code/gt_template")
 }

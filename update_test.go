@@ -1,0 +1,218 @@
+package gt
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func generateForTest(t *testing.T, name string) ProjectOptions {
+	t.Helper()
+	opts, err := NewProject(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Output = t.TempDir()
+	opts.Tidy = false
+	if err := Generate(&opts); err != nil {
+		t.Fatal(err)
+	}
+	return opts
+}
+
+// 没有本地改动时，update 应更新框架文件、跳过模板文件，并留下备份。
+func TestUpdateFrameworkOnlyByDefault(t *testing.T) {
+	opts := generateForTest(t, "upd-demo")
+
+	// 模拟框架升级：把文件内容改成"旧版本"，并把清单指纹同步改成旧内容的指纹，
+	// 这样 update 才会认定"用户没改过，但版本旧了"。
+	frameworkFile := "framework/logx/logx.go"
+	oldContent := "package logx // 旧版本\n"
+	writePath := filepath.Join(opts.Target, filepath.FromSlash(frameworkFile))
+	if err := os.WriteFile(writePath, []byte(oldContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := loadManifest(opts.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Files[frameworkFile] = fingerprint([]byte(oldContent))
+	if err := saveManifest(opts.Target, m); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Update(UpdateOptions{Path: opts.Target, Backup: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.FromVersion != Version || result.ToVersion != Version {
+		t.Fatalf("version = %s -> %s", result.FromVersion, result.ToVersion)
+	}
+	found := false
+	for _, c := range result.Framework {
+		if c.Path == frameworkFile && c.Action == "updated" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("framework file not updated: %+v", result.Framework)
+	}
+	for _, c := range result.Templates {
+		if c.Action == "updated" {
+			t.Fatalf("模板文件默认不应更新: %+v", c)
+		}
+	}
+	if result.BackupDir == "" {
+		t.Fatal("备份目录未生成")
+	}
+	if _, err := os.Stat(filepath.Join(result.BackupDir, filepath.FromSlash(frameworkFile))); err != nil {
+		t.Fatalf("备份文件缺失: %v", err)
+	}
+}
+
+// 用户改过的框架文件默认跳过，force 才覆盖。
+func TestUpdateSkipsUserModifiedFrameworkFile(t *testing.T) {
+	opts := generateForTest(t, "upd-modified")
+	path := filepath.Join(opts.Target, "framework", "httpx", "base.go")
+	if err := os.WriteFile(path, []byte("// 我的改动\npackage httpx\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Update(UpdateOptions{Path: opts.Target, Backup: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.SkippedByUser == 0 {
+		t.Fatal("应跳过用户改过的文件")
+	}
+	if got := readFile(t, path); !strings.Contains(got, "我的改动") {
+		t.Fatalf("用户改动被覆盖: %q", got)
+	}
+
+	forced, err := Update(UpdateOptions{Path: opts.Target, Backup: false, Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forced.SkippedByUser != 0 {
+		t.Fatalf("force 后仍有跳过: %+v", forced)
+	}
+	if got := readFile(t, path); strings.Contains(got, "我的改动") {
+		t.Fatalf("force 未覆盖用户改动: %q", got)
+	}
+}
+
+// dry-run 不写文件、不建备份。
+func TestUpdateDryRun(t *testing.T) {
+	opts := generateForTest(t, "upd-dry")
+	base := filepath.Join(opts.Target, "framework", "httpx", "base.go")
+	before := readFile(t, base)
+
+	result, err := Update(UpdateOptions{Path: opts.Target, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.BackupDir != "" {
+		t.Fatal("dry-run 不应创建备份")
+	}
+	if after := readFile(t, base); after != before {
+		t.Fatal("dry-run 不应写文件")
+	}
+	if len(result.Framework) == 0 {
+		t.Fatal("dry-run 应报告改动")
+	}
+}
+
+// -templates 会更新未被用户改过的模板文件。
+func TestUpdateWithTemplates(t *testing.T) {
+	opts := generateForTest(t, "upd-tmpl")
+	// 模拟模板升级：把 main.go 改成旧内容，并同步清单指纹。
+	oldContent := "package main // 旧版本\n"
+	mainPath := filepath.Join(opts.Target, "main.go")
+	if err := os.WriteFile(mainPath, []byte(oldContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := loadManifest(opts.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Files["main.go"] = fingerprint([]byte(oldContent))
+	if err := saveManifest(opts.Target, m); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Update(UpdateOptions{Path: opts.Target, Templates: true, Backup: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range result.Templates {
+		if c.Path == "main.go" && c.Action == "updated" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("main.go 未更新: %+v", result.Templates)
+	}
+}
+
+// 非 gt 项目应被拒绝。
+func TestUpdateRejectsNonGTProject(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module x\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(UpdateOptions{Path: dir}); err == nil {
+		t.Fatal("非 gt 项目应报错")
+	}
+}
+
+// 老项目无清单时，仍能更新框架并补上清单。
+func TestUpdateLegacyProjectWithoutManifest(t *testing.T) {
+	opts := generateForTest(t, "upd-legacy")
+	if err := os.Remove(filepath.Join(opts.Target, manifestName)); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Update(UpdateOptions{Path: opts.Target, Backup: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.FromVersion != "pre-1.1" {
+		t.Fatalf("from = %q", result.FromVersion)
+	}
+	if _, err := os.Stat(filepath.Join(opts.Target, manifestName)); err != nil {
+		t.Fatal("未补写清单")
+	}
+	// 再次更新应全部 unchanged。
+	again, err := Update(UpdateOptions{Path: opts.Target, Backup: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range again.Framework {
+		if c.Action == "updated" || c.Action == "added" {
+			t.Fatalf("重复更新不应有改动: %+v", c)
+		}
+	}
+}
+
+// 生成项目应写入清单，且不含源模块路径。
+func TestGenerateWritesManifest(t *testing.T) {
+	opts := generateForTest(t, "manifest-demo")
+	m, err := loadManifest(opts.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m == nil || m.Version != Version || m.Module != "manifest-demo" || m.Name != "manifest-demo" {
+		t.Fatalf("manifest = %+v", m)
+	}
+	if len(m.Files) == 0 {
+		t.Fatal("manifest 没有记录文件")
+	}
+	if _, ok := m.Files["framework/httpx/base.go"]; !ok {
+		t.Fatal("manifest 未记录框架文件")
+	}
+	if _, ok := m.Files["main.go"]; !ok {
+		t.Fatal("manifest 未记录模板文件")
+	}
+	assertNotContains(t, filepath.Join(opts.Target, manifestName), "github.com/pdxrlj/gt_template")
+}
