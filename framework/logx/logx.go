@@ -228,6 +228,12 @@ func Log(ctx context.Context, level slog.Level, module string, event Event, msg 
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// 级别过滤前置：被丢弃的日志不必付 caller 栈回溯与参数拼接的代价。
+	// slog.Handler.Enabled 本身只是级别比较，开销远低于 runtime.Callers。
+	logger := slog.Default()
+	if !logger.Enabled(ctx, level) {
+		return
+	}
 	kv := make([]any, 0, len(contextArgs(ctx))+len(args)+6)
 	kv = append(kv, contextArgs(ctx)...)
 	kv = append(kv, KeyModule, module, KeyEvent, string(event))
@@ -238,7 +244,7 @@ func Log(ctx context.Context, level slog.Level, module string, event Event, msg 
 		kv = append(kv, KeyErr, err)
 	}
 	kv = append(kv, args...)
-	slog.Default().Log(ctx, level, msg, kv...)
+	logger.Log(ctx, level, msg, kv...)
 }
 
 // hasKey 判断 args 中是否已经显式出现过某个 key，显式传入时不自动覆盖。
