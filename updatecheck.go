@@ -116,7 +116,9 @@ func fetchUpdate() (*UpdateNotice, bool) {
 	// GitHub API 有 CDN 缓存，刚推送完可能拿到旧 commit。
 	// 用构建时注入的提交时间兜底：本地更新就不提示，避免刚升级完反而收到升级提示。
 	if localAfterRemote(CommitTime, commit.Commit.Committer.Date) {
-		return notice, true
+		// API 返回的是旧 commit（CDN 延迟），不要把它写进缓存，
+		// 否则接下来 24 小时都会拿旧 SHA 判断，造成持续误报。
+		return nil, false
 	}
 	notice.Available = true
 	return notice, true
