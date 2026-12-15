@@ -24,3 +24,11 @@ func (s *Service) Greet(ctx context.Context, name string) (Greeting, error) {
 	}
 	return greeting, nil
 }
+
+// History 返回最近的问候记录，limit <= 0 时默认取 20 条。
+func (s *Service) History(ctx context.Context, limit int) ([]Greeting, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	return s.repo.List(ctx, limit)
+}

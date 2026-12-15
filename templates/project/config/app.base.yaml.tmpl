@@ -5,3 +5,47 @@ app:
 log:
   level: info
   format: text
+
+# 数据库配置（参考 GoFrame gdb）。不配置 database 段时不初始化数据库，
+# 服务使用内存仓储，开箱即可运行；配置后 app 会自动切换到数据库仓储。
+# 两种写法二选一，同时存在时非空字段覆盖 link 中解析出的值：
+#
+# 方式一：link 一行写法 type:user:pass@protocol(address)/dbname?params
+# database:
+#   default:
+#     link: "mysql:root:${DB_PASS:123456}@tcp(127.0.0.1:3306)/{{.Name}}?charset=utf8mb4&loc=Local&parseTime=true"
+#
+# 方式二：拆开写，未填写的字段使用默认值（type=mysql, host=127.0.0.1, port=3306, charset=utf8mb4）
+# database:
+#   default:
+#     type: mysql
+#     host: 127.0.0.1
+#     port: 3306
+#     user: root
+#     pass: ${DB_PASS:123456}
+#     name: {{.Name}}
+#     charset: utf8mb4
+#     debug: true            # 输出 SQL 日志
+#     dryRun: false          # 只打印 SQL 不执行
+#     prefix: ""             # 表名前缀：Model("hello_greeting") -> prefix + "hello_greeting"
+#     maxIdleConnCount: 10
+#     maxOpenConnCount: 100
+#     maxConnLifeTime: 30m
+#
+# 多分组：再写一套 database.user，代码里 manager.DB("user") 获取。
+# 环境变量覆盖：DATABASE_DEFAULT_HOST / DATABASE_DEFAULT_PORT / DATABASE_DEFAULT_PASS ...
+#
+# 链路追踪（可选）。不配置或 enabled=false 时不启用；mode=local 使用框架内置轻量链路
+# （Span 以 trace.span 事件写入日志，不依赖 OpenTelemetry / Collector）；
+# mode=otel 使用 OpenTelemetry SDK 经 OTLP HTTP 导出到 Collector / Jaeger。
+# 请求日志会自动带上 trace_id / span_id，请求参数中的 password/token 等会自动脱敏。
+# trace:
+#   enabled: true
+#   mode: local                  # local / otel
+#   serviceName: {{.Name}}
+#   endpoint: http://127.0.0.1:4318   # 仅 mode=otel 使用（OTLP HTTP）
+#   sampleRatio: 1.0             # 采样比例 0~1
+#   recordRequest: true          # 记录请求 query / 路径参数 / 请求体（脱敏 + 截断）
+#   recordDBArgs: false          # 是否记录 SQL 参数
+#   maxAttrLen: 2048             # 单个属性最大长度
+#   redactKeys: []               # 追加需要脱敏的字段名（默认已包含 password/token/secret 等）

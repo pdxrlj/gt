@@ -195,6 +195,85 @@ func TestUpdateLegacyProjectWithoutManifest(t *testing.T) {
 	}
 }
 
+// 老项目（无清单）的框架文件即使内容与当前模板不同，也应按框架资产更新。
+func TestUpdateLegacyProjectUpdatesFrameworkFile(t *testing.T) {
+	opts := generateForTest(t, "upd-legacy-diff")
+	if err := os.Remove(filepath.Join(opts.Target, manifestName)); err != nil {
+		t.Fatal(err)
+	}
+	frameworkFile := "internal/framework/logx/logx.go"
+	path := filepath.Join(opts.Target, filepath.FromSlash(frameworkFile))
+	if err := os.WriteFile(path, []byte("package logx // 旧版本\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Update(UpdateOptions{Path: opts.Target, Backup: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := false
+	for _, c := range result.Framework {
+		if c.Path == frameworkFile && c.Action == "updated" {
+			updated = true
+		}
+	}
+	if !updated {
+		t.Fatalf("无清单老项目的框架文件未更新: %+v", result.Framework)
+	}
+	if strings.Contains(readFile(t, path), "旧版本") {
+		t.Fatal("框架文件内容未覆盖")
+	}
+}
+
+// 老项目 go.mod 缺少 GORM 依赖时，更新数据库框架后应提示执行 go mod tidy。
+func TestUpdateMarksTidyNeededForLegacyGoMod(t *testing.T) {
+	opts := generateForTest(t, "upd-tidy")
+	// 模拟旧项目：go.mod 没有 GORM 依赖，且数据库框架文件是旧版本、没有清单。
+	modPath := filepath.Join(opts.Target, "go.mod")
+	mod := readFile(t, modPath)
+	mod = strings.ReplaceAll(mod, "gorm.io/driver/mysql", "example.com/old/mysql")
+	mod = strings.ReplaceAll(mod, "gorm.io/driver/postgres", "example.com/old/postgres")
+	mod = strings.ReplaceAll(mod, "gorm.io/gorm", "example.com/old/gorm")
+	mod = strings.ReplaceAll(mod, "github.com/glebarez/sqlite", "example.com/old/sqlite")
+	if err := os.WriteFile(modPath, []byte(mod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(opts.Target, manifestName)); err != nil {
+		t.Fatal(err)
+	}
+	dbFile := "internal/framework/database/database.go"
+	if err := os.WriteFile(filepath.Join(opts.Target, filepath.FromSlash(dbFile)), []byte("package database // 旧版本\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Update(UpdateOptions{Path: opts.Target, Backup: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.TidyNeeded {
+		t.Fatal("缺少 GORM 依赖的老项目更新数据库框架后应标记 TidyNeeded")
+	}
+	if !strings.Contains(readFile(t, filepath.Join(opts.Target, filepath.FromSlash(dbFile))), "gorm.io/gorm") {
+		t.Fatal("数据库框架文件未更新")
+	}
+
+	// 新生成的项目 go.mod 已包含 GORM，不需要 tidy。
+	fresh := generateForTest(t, "upd-tidy-fresh")
+	if err := os.Remove(filepath.Join(fresh.Target, manifestName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fresh.Target, filepath.FromSlash(dbFile)), []byte("package database // 旧版本\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Update(UpdateOptions{Path: fresh.Target, Backup: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.TidyNeeded {
+		t.Fatal("已包含 GORM 依赖的项目不应提示 TidyNeeded")
+	}
+}
+
 // gt 源码仓库自身不能执行 update（会覆盖框架源码）。
 func TestUpdateRejectsGTSourceRepo(t *testing.T) {
 	// 用当前测试所在源码根作为样本：它同时有 framework/ 与 cmd/gt。

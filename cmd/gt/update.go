@@ -48,6 +48,9 @@ func updateProject(args []string) {
 	if result.SkippedByUser > 0 {
 		fmt.Printf("跳过 %d 个本地已修改的文件（如需强制覆盖加 -force）\n", result.SkippedByUser)
 	}
+	if result.TidyNeeded {
+		fmt.Println("提示: 数据库框架依赖已更新，请进入项目目录执行 go mod tidy 后再构建")
+	}
 }
 
 func printChanges(label string, changes []gt.FileChange) {

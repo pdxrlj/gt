@@ -8,7 +8,7 @@ import (
 )
 
 // MemoryRepository 是 Repository 的内存实现，演示依赖倒置。
-// 接真实数据库时新增一个实现并在 internal/app 里替换注入即可。
+// 未配置 database 段时 app 使用它；配置数据库后自动切换为 DBRepository。
 type MemoryRepository struct {
 	mu    sync.Mutex
 	items []domain.Greeting
@@ -21,4 +21,18 @@ func (r *MemoryRepository) Save(_ context.Context, greeting domain.Greeting) err
 	defer r.mu.Unlock()
 	r.items = append(r.items, greeting)
 	return nil
+}
+
+// List 返回最近 limit 条记录（最新的在前），与 DBRepository 的排序保持一致。
+func (r *MemoryRepository) List(_ context.Context, limit int) ([]domain.Greeting, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if limit <= 0 || limit > len(r.items) {
+		limit = len(r.items)
+	}
+	out := make([]domain.Greeting, 0, limit)
+	for i := len(r.items) - 1; i >= 0 && len(out) < limit; i-- {
+		out = append(out, r.items[i])
+	}
+	return out, nil
 }

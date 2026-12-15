@@ -35,6 +35,9 @@ type UpdateResult struct {
 	Templates     []FileChange
 	BackupDir     string
 	SkippedByUser int
+	// TidyNeeded 表示本次更新改动了数据库框架文件，但项目 go.mod 还没有 GORM 依赖，
+	// 需要用户执行 go mod tidy 补齐依赖后才能编译。
+	TidyNeeded bool
 }
 
 // Update 把当前 gt 命令内嵌的框架（可选模板）更新到已生成的项目。
@@ -127,6 +130,7 @@ func Update(opts UpdateOptions) (*UpdateResult, error) {
 
 	// 即使没有文件需要更新，老项目也要补写清单，避免每次都被当成 legacy。
 	needRewriteManifest := manifest == nil || manifest.Version != Version
+	result.TidyNeeded = needsTidy(root, updates)
 	if opts.DryRun || (len(updates) == 0 && !needRewriteManifest) {
 		return result, nil
 	}
@@ -185,7 +189,16 @@ func planFile(root, rel string, next []byte, manifest *Manifest, force, allow bo
 		return change
 	}
 
-	modifiedByUser := manifest == nil || manifest.Files[rel] == "" || current != manifest.Files[rel]
+	// 无清单的老项目无法判断本地是否改过，框架资产按"可更新"处理（默认会先备份）；
+	// 有清单时：清单里记录了指纹就比对指纹，清单里没有但同名文件已存在则视为用户自建。
+	modifiedByUser := false
+	if manifest != nil {
+		if wantHash, tracked := manifest.Files[rel]; tracked && wantHash != "" {
+			modifiedByUser = current != wantHash
+		} else {
+			modifiedByUser = true
+		}
+	}
 	if modifiedByUser && !force {
 		change.Action = "skipped"
 		change.Reason = "本地文件已被修改"
@@ -263,6 +276,29 @@ func lastPathSegment(s string) string {
 func isFrameworkPath(rel string) bool {
 	return rel == "internal/framework" || strings.HasPrefix(rel, "internal/framework/") ||
 		rel == "framework" || strings.HasPrefix(rel, "framework/")
+}
+
+// needsTidy 判断更新数据库框架后项目是否还缺少 GORM 依赖。
+// 老项目从 database/sql 版本升级到 GORM 版本时 go.mod 不会自动更新，需要提示用户 tidy。
+func needsTidy(root string, updates map[string][]byte) bool {
+	if len(updates) == 0 {
+		return false
+	}
+	touched := false
+	for rel := range updates {
+		if strings.HasPrefix(rel, "internal/framework/database/") || strings.HasPrefix(rel, "framework/database/") {
+			touched = true
+			break
+		}
+	}
+	if !touched {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return false
+	}
+	return !strings.Contains(string(data), "gorm.io/gorm")
 }
 
 // backupFiles 把将被覆盖的文件按原相对路径复制到隐藏备份目录。

@@ -9,6 +9,7 @@
 //   - httpx：泛型路由与参数绑定校验、全动词、嵌套路由组、三级中间件、原生路由与健康检查、
 //     统一响应构造器、业务错误 BizError、未知错误不泄露、panic 恢复、
 //     默认开启的路由表中间件
+//   - database：GoFrame 风格 link 解析与多分组配置校验（不实际建连）
 //   - server：ServerOptions 超时配置与优雅关闭
 //
 // 程序启动后会自己发一轮请求做自检，全部通过则以 0 退出。
@@ -32,6 +33,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/pdxrlj/gt/framework/config"
+	"github.com/pdxrlj/gt/framework/database"
 	"github.com/pdxrlj/gt/framework/httpx"
 	"github.com/pdxrlj/gt/framework/logx"
 )
@@ -181,6 +183,36 @@ func demoLogging(ctx context.Context) {
 	// 2.10 caller：以上每条日志都自动带了 caller 字段（业务代码的 文件:行），
 	//      不需要手工传，也不用开 slog 的 AddSource。需要关闭时：
 	//      logx.Init(logx.Config{DisableCaller: true}) 或 logx.SetCallerEnabled(false)。
+}
+
+// ============================================================================
+// 2.5 数据库配置：GoFrame 风格 link 解析 + 配置校验（不实际建连）
+// ============================================================================
+
+func demoDatabaseConfig() {
+	// link 格式：type:user:pass@protocol(address)/dbname?params
+	link := "mysql:root:pass@tcp(127.0.0.1:3306)/tour?charset=utf8mb4&loc=Local&parseTime=true"
+	g, err := database.ParseLink(link)
+	if err != nil {
+		logx.At(context.Background(), "database", logx.Event("tour.database"), "link 解析失败").Err(err).Error()
+		return
+	}
+	// New 只解析并校验配置；DB()/Get() 首次访问时才建连并 Ping。
+	manager, err := database.New(database.Config{
+		"default": {Link: link, Debug: true},
+		"user":    {Type: "mysql", Host: "127.0.0.1", Port: 3306, User: "root", Pass: "pass", Name: "user_db"},
+	})
+	if err != nil {
+		logx.At(context.Background(), "database", logx.Event("tour.database"), "数据库配置校验失败").Err(err).Error()
+		return
+	}
+	logx.At(context.Background(), "database", logx.Event("tour.database"), "数据库配置解析完成").
+		Str("type", g.Type).
+		Str("host", g.Host).
+		Int("port", g.Port).
+		Str("name", g.Name).
+		Int("groups", len(manager.Groups())).
+		Info()
 }
 
 // ============================================================================
@@ -554,6 +586,7 @@ func main() {
 		Info()
 
 	demoLogging(context.Background())
+	demoDatabaseConfig()
 
 	// 9.3 路由装配。路由表中间件默认开启：首个请求到达时自动打印一次完整路由表，
 	// ADDRESS 列取真实访问地址，之后不再重复输出。

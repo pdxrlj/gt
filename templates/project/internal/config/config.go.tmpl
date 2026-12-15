@@ -5,6 +5,8 @@ import (
 	"strconv"
 
 	gtconfig "{{.Module}}/internal/framework/config"
+	"{{.Module}}/internal/framework/database"
+	"{{.Module}}/internal/framework/trace"
 )
 
 // Config 业务配置，字段使用 config tag，与框架解码规则一致。
@@ -18,6 +20,12 @@ type Config struct {
 		Level  string `config:"level"`
 		Format string `config:"format"`
 	} `config:"log"`
+	// Database 是可选的数据库配置，key 为分组名（default / user ...）。
+	// 为空表示未配置数据库，app 会回退到内存仓储。
+	Database database.Config `config:"database"`
+	// Trace 是可选的链路追踪配置。Enabled=false 时不启用，不影响性能。
+	// Mode=local 使用框架内置轻量链路（Span 走日志）；Mode=otel 使用 OpenTelemetry + OTLP。
+	Trace trace.Config `config:"trace"`
 }
 
 // Addr 返回监听地址；host 为空时监听所有网卡。
@@ -25,9 +33,9 @@ func (c Config) Addr() string {
 	return net.JoinHostPort(c.App.Host, strconv.Itoa(c.App.Port))
 }
 
-// Load 按顺序加载 config/app.base.yaml、config/app.local.yaml 与 .env，
-// 后加载的文件覆盖先加载的文件；local.yaml 与 .env 可缺省。
-// .env 优先级最高，会覆盖系统环境变量与 YAML 中写死的值。
+// Load 按顺序加载 config/app.base.yaml、config/app.local.yaml、系统环境变量与 .env，
+// 后加载的覆盖先加载的；local.yaml 与 .env 可缺省。
+// 优先级：YAML < 系统环境变量 < .env，例如 DATABASE_DEFAULT_HOST 可覆盖 database.default.host。
 func Load() (Config, error) {
 	var cfg Config
 	err := gtconfig.Load(&cfg,

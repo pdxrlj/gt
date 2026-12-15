@@ -15,6 +15,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/pdxrlj/gt/framework/logx"
+	"github.com/pdxrlj/gt/framework/trace"
 )
 
 const logModule = "httpx"
@@ -283,16 +284,43 @@ func handlerNames[T any](handlers []T) []string {
 
 func wrap[T any, R any](handler Handler[T, R], middlewares ...Middleware) echo.HandlerFunc {
 	return func(c echo.Context) (err error) {
-		reqCtx, _ := logx.EnsureRequestID(c.Request().Context())
+		reqCtx, requestID := logx.EnsureRequestID(c.Request().Context())
 		reqCtx = logx.With(reqCtx, logx.KeyMethod, c.Request().Method, logx.KeyPath, c.Path())
-		c.SetRequest(c.Request().WithContext(reqCtx))
+		reqCtx = trace.ExtractHTTP(reqCtx, c.Request().Header)
 
-		ctx := &Context{Context: c}
 		start := time.Now()
 		// bizCode 是响应信封里的业务码，httpStatus 是实际写出的 HTTP 状态码，两者不可混用。
 		bizCode := http.StatusOK
 		httpStatus := http.StatusOK
 		var logErr error
+
+		spanAttrs := []any{
+			"http.request.method", c.Request().Method,
+			"http.route", c.Path(),
+			"url.path", c.Request().URL.Path,
+			"request.id", requestID,
+			"client.address", c.RealIP(),
+		}
+		if ua := c.Request().UserAgent(); ua != "" {
+			spanAttrs = append(spanAttrs, "user_agent.original", ua)
+		}
+		if trace.Enabled() && trace.RecordRequestEnabled() {
+			if rawQuery := c.Request().URL.RawQuery; rawQuery != "" {
+				spanAttrs = append(spanAttrs, "url.query", trace.SanitizeQuery(rawQuery))
+			}
+			if params := pathParams(c); len(params) > 0 {
+				spanAttrs = append(spanAttrs, "request.path_params", trace.SanitizeJSON(params))
+			}
+		}
+		reqCtx, rootSpan := trace.Start(reqCtx, c.Request().Method+" "+c.Path(),
+			trace.WithKind(trace.KindServer), trace.WithAttrs(spanAttrs...))
+		if trace.Enabled() {
+			reqCtx = logx.With(reqCtx,
+				logx.KeyTraceID, trace.TraceID(reqCtx),
+				logx.KeySpanID, trace.SpanID(reqCtx))
+			trace.InjectHTTP(reqCtx, c.Response().Header())
+		}
+		c.SetRequest(c.Request().WithContext(reqCtx))
 
 		// request_id 已由 EnsureRequestID 写入 ctx，这里不再重复输出。
 		logx.At(reqCtx, logModule, logx.EventRequestStart, "收到请求").
@@ -309,18 +337,58 @@ func wrap[T any, R any](handler Handler[T, R], middlewares ...Middleware) echo.H
 				Err(logErr).Str(logx.KeyRoute, c.Path()).
 				Int(logx.KeyCode, bizCode).Int(logx.KeyHTTPStatus, httpStatus).
 				Int64(logx.KeyCostMS, time.Since(start).Milliseconds()).Log(level)
+
+			rootSpan.SetAttrs("app.biz_code", bizCode, "http.response.status_code", httpStatus)
+			if logErr != nil {
+				rootSpan.RecordError(logErr)
+			}
+			if bizCode >= http.StatusInternalServerError || httpStatus >= http.StatusInternalServerError {
+				msg := ""
+				if logErr != nil {
+					msg = logErr.Error()
+				}
+				rootSpan.SetStatus(trace.StatusError, msg)
+			}
+			rootSpan.End()
+		}()
+		// panic 时先记录到根 Span 再继续向上抛出，由 recoverMiddleware 统一转成 500。
+		defer func() {
+			if r := recover(); r != nil {
+				panicErr := fmt.Errorf("panic: %v", r)
+				bizCode = http.StatusInternalServerError
+				logErr = panicErr
+				rootSpan.MarkError(panicErr)
+				panic(r)
+			}
 		}()
 
+		ctx := &Context{Context: c}
 		for _, middleware := range middlewares {
 			if middleware == nil {
 				continue
 			}
-			if err := middleware(ctx); err != nil {
+			mwName := shortHandlerName(middleware)
+			if mwName == "" {
+				mwName = "middleware"
+			} else {
+				mwName = "middleware " + mwName
+			}
+			mwCtx, mwSpan := trace.Start(reqCtx, mwName, trace.WithKind(trace.KindInternal))
+			c.SetRequest(c.Request().WithContext(mwCtx))
+			err := middleware(ctx)
+			c.SetRequest(c.Request().WithContext(reqCtx))
+			if err != nil {
 				bizCode = errorCode(err)
 				logErr = err
+				mwSpan.RecordError(err)
+				if bizCode >= http.StatusInternalServerError {
+					mwSpan.SetStatus(trace.StatusError, err.Error())
+				}
+				mwSpan.End()
 				logx.At(reqCtx, logModule, logx.EventRequestAbort, "中间件中断请求").Err(err).Warn()
 				return err
 			}
+			mwSpan.End()
 			// 中间件自行写出响应后，不再继续执行后续链路。
 			if c.Response().Committed {
 				httpStatus = c.Response().Status
@@ -336,6 +404,14 @@ func wrap[T any, R any](handler Handler[T, R], middlewares ...Middleware) echo.H
 			return NewError(bizCode, "handler is nil")
 		}
 
+		handlerSpanName := shortHandlerName(handler)
+		if handlerSpanName == "" {
+			handlerSpanName = "handler"
+		}
+		handlerCtx, handlerSpan := trace.Start(reqCtx, handlerSpanName, trace.WithKind(trace.KindInternal))
+		defer handlerSpan.End()
+		c.SetRequest(c.Request().WithContext(handlerCtx))
+
 		var request T
 		bindTarget := any(&request)
 		// T 为指针类型时先分配实例，否则 echo 绑定 query/path 参数会被静默跳过。
@@ -349,13 +425,18 @@ func wrap[T any, R any](handler Handler[T, R], middlewares ...Middleware) echo.H
 		if err := c.Bind(bindTarget); err != nil {
 			bizCode = http.StatusBadRequest
 			logErr = err
+			handlerSpan.RecordError(err)
 			logx.At(reqCtx, logModule, logx.EventBindFailed, "请求参数绑定失败").Err(err).Warn()
 			return c.JSON(http.StatusOK, Fail[any](bizCode, "参数错误: "+err.Error()))
+		}
+		if trace.Enabled() && trace.RecordRequestEnabled() {
+			rootSpan.SetAttr("request.params", trace.SanitizeJSON(request))
 		}
 
 		if err := ctx.Validate(request); err != nil {
 			bizCode = http.StatusBadRequest
 			logErr = err
+			handlerSpan.RecordError(err)
 			logx.At(reqCtx, logModule, logx.EventValidateFailed, "请求参数校验失败").Err(err).Warn()
 			return c.JSON(http.StatusOK, Fail[any](bizCode, err.Error()))
 		}
@@ -364,6 +445,10 @@ func wrap[T any, R any](handler Handler[T, R], middlewares ...Middleware) echo.H
 		if err != nil {
 			bizCode = errorCode(err)
 			logErr = err
+			handlerSpan.RecordError(err)
+			if bizCode >= http.StatusInternalServerError {
+				handlerSpan.SetStatus(trace.StatusError, err.Error())
+			}
 			// 业务错误属于可预期的客户端失败，记 warn；未知错误才记 error。
 			entry := logx.At(reqCtx, logModule, logx.EventHandlerError, "处理器返回错误").Err(err)
 			if isBizError(err) && bizCode < http.StatusInternalServerError {
@@ -376,6 +461,7 @@ func wrap[T any, R any](handler Handler[T, R], middlewares ...Middleware) echo.H
 		if resp == nil {
 			bizCode = http.StatusInternalServerError
 			logErr = errors.New("handler response is nil")
+			handlerSpan.MarkError(logErr)
 			logx.At(reqCtx, logModule, logx.EventHandlerError, "处理器返回空响应").Err(logErr).Error()
 			return NewError(bizCode, internalErrorMsg)
 		}
@@ -389,6 +475,31 @@ func wrap[T any, R any](handler Handler[T, R], middlewares ...Middleware) echo.H
 		}
 		return c.JSON(http.StatusOK, resp)
 	}
+}
+
+// shortHandlerName 返回去掉包路径后的函数名，用于 Span 名称。
+func shortHandlerName(handler any) string {
+	name := handlerName(handler)
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	return name
+}
+
+// pathParams 把路径参数收集为 map，供链路追踪记录。
+func pathParams(c echo.Context) map[string]string {
+	names := c.ParamNames()
+	values := c.ParamValues()
+	if len(names) == 0 {
+		return nil
+	}
+	params := make(map[string]string, len(names))
+	for i, name := range names {
+		if i < len(values) {
+			params[name] = values[i]
+		}
+	}
+	return params
 }
 
 func recoverMiddleware(next echo.HandlerFunc) echo.HandlerFunc {

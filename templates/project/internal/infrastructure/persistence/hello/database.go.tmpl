@@ -1,0 +1,42 @@
+package hello
+
+import (
+	"context"
+
+	domain "{{.Module}}/internal/domain/hello"
+	"{{.Module}}/internal/framework/database"
+)
+
+// DBRepository 是基于 internal/framework/database 的仓储实现，
+// MySQL / PostgreSQL / SQLite 均可使用（SQL 统一使用 ? 占位符）。
+// 表结构见项目根目录 sql/init.sql；Model 会自动拼接 database.prefix。
+type DBRepository struct {
+	db *database.DB
+}
+
+func NewDBRepository(db *database.DB) *DBRepository {
+	return &DBRepository{db: db}
+}
+
+func (r *DBRepository) Save(ctx context.Context, greeting domain.Greeting) error {
+	_, err := r.db.Model("hello_greeting").Ctx(ctx).
+		Data(map[string]any{"message": greeting.Message}).
+		Insert()
+	return err
+}
+
+func (r *DBRepository) List(ctx context.Context, limit int) ([]domain.Greeting, error) {
+	records, err := r.db.Model("hello_greeting").Ctx(ctx).
+		Fields("message").
+		OrderDesc("id").
+		Limit(limit).
+		All()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Greeting, 0, len(records))
+	for _, record := range records {
+		out = append(out, domain.Greeting{Message: record.String("message")})
+	}
+	return out, nil
+}

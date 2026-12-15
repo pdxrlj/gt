@@ -42,6 +42,10 @@ const (
 	EventValidateFailed Event = "request.validate_failed"
 	EventHandlerError   Event = "request.handler_error"
 	EventPanic          Event = "request.panic"
+	EventDBConnect      Event = "database.connect"
+	EventDBSQL          Event = "database.sql"
+	EventDBTransaction  Event = "database.transaction"
+	EventTraceSpan      Event = "trace.span"
 )
 
 // 统一字段名，避免各模块自行拼写导致检索困难。
@@ -58,6 +62,8 @@ const (
 	KeyCostMS     = "cost_ms"
 	KeyAddr       = "addr"
 	KeyCaller     = "caller" // 自动记录的调用位置，形如 handler/handler.go:42
+	KeyTraceID    = "trace_id"
+	KeySpanID     = "span_id"
 )
 
 // Config 初始化配置。Level 支持 debug/info/warn/error，Format 支持 text/json。

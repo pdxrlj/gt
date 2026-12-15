@@ -1,12 +1,12 @@
-.PHONY: build run dev test cover fmt vet tidy docker
+.PHONY: build run dev test cover fmt vet tidy docker up down logs trace-up trace-down
 
 APP := {{.Name}}
 
 build:
-	go build -o $(APP) ./cmd/$(APP)
+	go build -o $(APP) ./cmd/app
 
 run:
-	go run ./cmd/$(APP)
+	go run ./cmd/app
 
 dev:
 	gt dev -watch
@@ -29,3 +29,20 @@ tidy:
 
 docker:
 	docker build -t $(APP) .
+
+# 统一启动 app + Jaeger（OpenTelemetry 模式），Jaeger UI: http://localhost:16686
+up:
+	docker compose up -d --build
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f app
+
+# 本地 gt dev 时只拉起 Jaeger，配合 trace.mode=otel / endpoint=http://127.0.0.1:4318
+trace-up:
+	docker compose up -d jaeger
+
+trace-down:
+	docker compose stop jaeger

@@ -60,12 +60,12 @@ func newPrettyWriter(out io.Writer, timeFormat, color string) io.Writer {
 	return w
 }
 
-// isTerminal 除了检查文件类型，还识别 Windows Terminal / VS Code / ConEmu
-// 等通过环境变量标记的终端，避免它们被误判为管道。
+// isTerminal 判断输出目标是否为终端：
+//   - 非 *os.File（bytes.Buffer、管道包装等）一律按非终端处理；
+//   - 字符设备（控制台）为终端；
+//   - 重定向到普通文件时绝不着色，即使当前 shell 设置了 WT_SESSION 等变量；
+//   - 其余情况（如 mintty/ConEmu 以管道方式包装终端）再参考终端环境变量。
 func isTerminal(w io.Writer) bool {
-	if os.Getenv("WT_SESSION") != "" || os.Getenv("ANSICON") != "" || os.Getenv("ConEmuANSI") == "ON" {
-		return true
-	}
 	f, ok := w.(*os.File)
 	if !ok {
 		return false
@@ -74,7 +74,13 @@ func isTerminal(w io.Writer) bool {
 	if err != nil {
 		return false
 	}
-	return info.Mode()&os.ModeCharDevice != 0
+	if info.Mode()&os.ModeCharDevice != 0 {
+		return true
+	}
+	if info.Mode().IsRegular() {
+		return false
+	}
+	return os.Getenv("WT_SESSION") != "" || os.Getenv("ANSICON") != "" || os.Getenv("ConEmuANSI") == "ON"
 }
 
 func (p *prettyWriter) Write(b []byte) (int, error) {

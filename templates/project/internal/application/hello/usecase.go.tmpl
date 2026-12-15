@@ -19,3 +19,7 @@ func NewUseCase(service *domain.Service) *UseCase {
 func (u *UseCase) Greet(ctx context.Context, name string) (domain.Greeting, error) {
 	return u.service.Greet(ctx, name)
 }
+
+func (u *UseCase) History(ctx context.Context, limit int) ([]domain.Greeting, error) {
+	return u.service.History(ctx, limit)
+}

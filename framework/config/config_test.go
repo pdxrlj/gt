@@ -187,6 +187,39 @@ func TestWithoutEnvAsConfigOnlyExpands(t *testing.T) {
 	}
 }
 
+func TestSystemEnvMergedAndEnvFileWins(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "app.yaml"), "app:\n  name: base\n  port: 3000\n  debug: false\n")
+	writeFile(t, filepath.Join(dir, ".env"), "APP_PORT=4000\n")
+	t.Setenv("APP_NAME", "from-os")
+	t.Setenv("APP_DEBUG", "true")
+
+	var cfg testConfig
+	if err := Load(&cfg, WithFiles(filepath.Join(dir, "app.yaml")), WithEnvFiles(filepath.Join(dir, ".env"))); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.App.Name != "from-os" || !cfg.App.Debug {
+		t.Fatalf("系统环境变量未合并: %+v", cfg.App)
+	}
+	if cfg.App.Port != 4000 {
+		t.Fatalf("port = %d, want 4000（.env 应覆盖系统环境变量）", cfg.App.Port)
+	}
+}
+
+func TestWithoutSystemEnv(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "app.yaml"), "app:\n  name: base\n")
+	t.Setenv("APP_NAME", "from-os")
+
+	var cfg testConfig
+	if err := Load(&cfg, WithFiles(filepath.Join(dir, "app.yaml")), WithEnvFiles(filepath.Join(dir, "missing.env")), WithoutSystemEnv()); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.App.Name != "base" {
+		t.Fatalf("name = %q, want base", cfg.App.Name)
+	}
+}
+
 func TestAllowMissing(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.yaml")
 	var cfg testConfig

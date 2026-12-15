@@ -2,20 +2,22 @@ package hello
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"{{.Module}}/internal/framework/httpx"
 	app "{{.Module}}/internal/application/hello"
 	domain "{{.Module}}/internal/domain/hello"
+	"{{.Module}}/internal/framework/httpx"
 	infra "{{.Module}}/internal/infrastructure/persistence/hello"
 )
 
 func newTestRouter() *httpx.Base {
 	svc := domain.NewService(infra.NewMemoryRepository())
 	h := NewHandler(app.NewUseCase(svc))
-	router := httpx.New()
+	// 测试中静音路由表输出。
+	router := httpx.New(httpx.WithRouteWriter(io.Discard))
 	router.GROUP("/api/v1", func(g *httpx.BaseRouter) {
 		h.RegisterRoutes(g)
 	})
@@ -52,6 +54,45 @@ func TestHelloMissingName(t *testing.T) {
 	router.ServeHTTP(rec, req)
 
 	if env := decode(t, rec); env.Code != http.StatusBadRequest {
+		t.Fatalf("code = %d, want 400", env.Code)
+	}
+}
+
+func TestHelloHistory(t *testing.T) {
+	router := newTestRouter()
+	for _, name := range []string{"gt", "go"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/hello?name="+name, nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hello/history?limit=1", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	var env httpx.Response[[]HelloResponse]
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode %q: %v", rec.Body.String(), err)
+	}
+	if env.Code != http.StatusOK || len(env.Data) != 1 || env.Data[0].Message != "hello, go" {
+		t.Fatalf("envelope = %+v", env)
+	}
+}
+
+func TestHelloHistoryInvalidLimit(t *testing.T) {
+	router := newTestRouter()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/hello/history?limit=101", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	var env httpx.Response[[]HelloResponse]
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode %q: %v", rec.Body.String(), err)
+	}
+	if env.Code != http.StatusBadRequest {
 		t.Fatalf("code = %d, want 400", env.Code)
 	}
 }

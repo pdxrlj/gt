@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -265,6 +267,29 @@ func TestPrettyColorAlways(t *testing.T) {
 }
 
 // 验证 JSON 模式时间被格式化但不注入颜色，仍是合法 JSON。
+// 重定向到普通文件时，即使处于 Windows Terminal（WT_SESSION 存在）也不应着色。
+func TestAutoColorDisabledForRedirectedFile(t *testing.T) {
+	t.Setenv("WT_SESSION", "test-session")
+	path := filepath.Join(t.TempDir(), "out.log")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	logger := New(Config{App: "test", Format: "text", Color: "auto", Output: f})
+	logger.Info("重定向到文件")
+	if err := f.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "\x1b[") {
+		t.Fatalf("重定向到文件不应包含 ANSI: %q", string(data))
+	}
+}
+
 func TestJSONTimeFormatWithoutColor(t *testing.T) {
 	var buf bytes.Buffer
 	previous := slog.Default()

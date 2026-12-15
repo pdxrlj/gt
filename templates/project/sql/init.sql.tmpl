@@ -1,0 +1,9 @@
+-- hello 模块的数据库表结构（MySQL）。启用 database 配置后先执行本文件：
+--   mysql -u root -p {{.Name}} < sql/init.sql
+-- 若配置了 database.default.prefix，请同步给表名加前缀。
+CREATE TABLE IF NOT EXISTS hello_greeting (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
+    message VARCHAR(255) NOT NULL COMMENT '问候语',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='hello 问候记录';

@@ -3,13 +3,18 @@ package app
 
 import (
 	"context"
+	"time"
 
-	appconfig "{{.Module}}/internal/config"
+	_ "github.com/go-sql-driver/mysql" // MySQL 驱动：配置 database 段后生效
+
 	apphello "{{.Module}}/internal/application/hello"
+	appconfig "{{.Module}}/internal/config"
+	domain "{{.Module}}/internal/domain/hello"
+	"{{.Module}}/internal/framework/database"
 	"{{.Module}}/internal/framework/httpx"
 	"{{.Module}}/internal/framework/logx"
+	"{{.Module}}/internal/framework/trace"
 	infra "{{.Module}}/internal/infrastructure/persistence/hello"
-	domain "{{.Module}}/internal/domain/hello"
 	interfaceshttp "{{.Module}}/internal/interfaces/http"
 	interfaceshello "{{.Module}}/internal/interfaces/http/hello"
 )
@@ -30,9 +35,40 @@ func Run(ctx context.Context) error {
 	})
 	logx.At(ctx, "app", logx.EventInit, "项目启动").Str("addr", cfg.Addr()).Info()
 
+	// 链路追踪：未配置或 enabled=false 时为空操作；支持 local（内置轻量链路）与 otel（OpenTelemetry）两种模式。
+	if cfg.Trace.ServiceName == "" {
+		cfg.Trace.ServiceName = cfg.App.Name
+	}
+	if err := trace.Init(cfg.Trace); err != nil {
+		logx.At(ctx, "app", logx.EventInit, "链路追踪初始化失败").Err(err).Error()
+		return err
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := trace.Shutdown(shutdownCtx); err != nil {
+			logx.At(ctx, "app", logx.EventServerStop, "链路追踪关闭失败").Err(err).Warn()
+		}
+	}()
+	if cfg.Trace.Enabled {
+		logx.At(ctx, "app", logx.EventInit, "链路追踪已启用").
+			Str("mode", cfg.Trace.Mode).
+			Str("service", cfg.Trace.ServiceName).
+			Str("endpoint", cfg.Trace.Endpoint).Info()
+	}
+
+	// 数据库：配置了 database 段才初始化，未配置时使用内存仓储。
+	// 配置示例见 config/app.base.yaml，表结构见 sql/init.sql。
+	repo, closeDB, err := newRepository(ctx, cfg)
+	if err != nil {
+		logx.At(ctx, "app", logx.EventInit, "数据库初始化失败").Err(err).Error()
+		return err
+	}
+	if closeDB != nil {
+		defer closeDB()
+	}
+
 	// 依赖组装：基础设施 → 领域 → 应用 → 接口。
-	// 换数据库时只需替换这里的 repository 实现。
-	repo := infra.NewMemoryRepository()
 	service := domain.NewService(repo)
 	useCase := apphello.NewUseCase(service)
 	handler := interfaceshello.NewHandler(useCase)
@@ -46,4 +82,25 @@ func Run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// newRepository 按配置选择仓储实现：有 database 段用数据库仓储，否则用内存仓储。
+// 返回值里的 close 用于服务退出时关闭连接池。
+func newRepository(ctx context.Context, cfg appconfig.Config) (domain.Repository, func(), error) {
+	if len(cfg.Database) == 0 {
+		logx.At(ctx, "app", logx.EventInit, "未配置数据库，使用内存仓储").Info()
+		return infra.NewMemoryRepository(), nil, nil
+	}
+	manager, err := database.New(cfg.Database)
+	if err != nil {
+		return nil, nil, err
+	}
+	db, err := manager.DB() // 默认分组 default
+	if err != nil {
+		_ = manager.Close()
+		return nil, nil, err
+	}
+	logx.At(ctx, "app", logx.EventInit, "使用数据库仓储").
+		Str("group", db.Group()).Str("driver", db.Driver()).Info()
+	return infra.NewDBRepository(db), func() { _ = manager.Close() }, nil
 }

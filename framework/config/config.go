@@ -5,6 +5,9 @@
 //   - YAML 文件按顺序合并，后加载的文件覆盖先加载的文件；嵌套 map 递归合并。
 //   - .env 文件最先加载，且优先级最高：覆盖系统同名环境变量，并在 YAML 合并完成后
 //     再次写入配置；同时供 ${VAR} / ${VAR:default} 展开。
+//   - 优先级：YAML < 系统环境变量 < .env。系统环境变量与 .env 使用同一套 key 映射规则，
+//     容器部署时可直接用 APP_PORT、DATABASE_DEFAULT_HOST 覆盖 YAML；单段系统变量
+//     （如 PATH、HOME）不参与合并，可用 WithoutSystemEnv 整体关闭。
 //   - env key 映射到配置路径时大小写不敏感，delimiter 和 "_" 都会转成 "."：
 //     APP.PORT=8080 与 APP_PORT=8080 都对应 app.port。
 //   - 文件前缀/后缀只用于按名称扫描；WithFiles 传入的是完整路径，不受前后缀影响。
@@ -36,6 +39,7 @@ type Loader struct {
 	files        []string
 	envFiles     []string
 	envAsConfig  bool
+	systemEnv    bool
 	expandEnv    bool
 	allowMissing bool
 	delimiter    string
@@ -48,6 +52,7 @@ func New(opts ...Option) *Loader {
 		suffix:      ".yaml",
 		envFiles:    []string{".env"},
 		envAsConfig: true,
+		systemEnv:   true,
 		expandEnv:   true,
 		delimiter:   ".",
 	}
@@ -107,6 +112,13 @@ func WithoutEnvAsConfig() Option {
 	return func(l *Loader) { l.envAsConfig = false }
 }
 
+// WithoutSystemEnv 不把进程环境变量合并进配置（.env 文件仍会合并）。
+// 默认会把至少两段的环境变量按同样的规则映射为配置路径，
+// 方便容器部署时用 APP_PORT、DATABASE_DEFAULT_HOST 这类变量覆盖 YAML。
+func WithoutSystemEnv() Option {
+	return func(l *Loader) { l.systemEnv = false }
+}
+
 // WithoutExpandEnv 关闭 YAML 中的 ${VAR} 展开。
 func WithoutExpandEnv() Option {
 	return func(l *Loader) { l.expandEnv = false }
@@ -161,7 +173,23 @@ func (l *Loader) Load(out any) error {
 	}
 
 	if l.envAsConfig {
-		// 后加载的 env 文件覆盖先加载的；env 整体覆盖 YAML。
+		// 优先级：YAML < 系统环境变量 < .env 文件。
+		// 系统环境变量只合并至少两段的 key（如 APP_PORT），避免 PATH/HOME 这类
+		// 单段系统变量意外命中配置字段。
+		if l.systemEnv {
+			for _, kv := range os.Environ() {
+				key, value, ok := strings.Cut(kv, "=")
+				if !ok || key == "" {
+					continue
+				}
+				path := envConfigPath(key, l.delimiter)
+				if len(path) < 2 {
+					continue
+				}
+				setPath(merged, path, value)
+			}
+		}
+		// 后加载的 env 文件覆盖先加载的；.env 整体覆盖 YAML 与系统环境变量。
 		for _, pair := range envPairs {
 			setPath(merged, envConfigPath(pair.key, l.delimiter), pair.value)
 		}

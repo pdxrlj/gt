@@ -20,6 +20,7 @@ func NewHandler(useCase *app.UseCase) *Handler {
 
 func (h *Handler) RegisterRoutes(group *httpx.BaseRouter) {
 	group.GET("/hello", h.Hello)
+	group.GET("/hello/history", h.History)
 }
 
 // Hello 演示 query 绑定、链式业务事件日志与统一成功响应。
@@ -35,4 +36,19 @@ func (h *Handler) Hello(ctx *httpx.Context, r HelloRequest) (*httpx.Response[Hel
 	ctx.Logger("hello").Event(logx.Event("hello.greeted"), "生成问候").
 		Str("name", r.Name).Info()
 	return httpx.OK(HelloResponse{Message: greeting.Message}), nil
+}
+
+// History 演示仓储查询：返回最近 limit 条问候记录（内存仓储与数据库仓储行为一致）。
+func (h *Handler) History(ctx *httpx.Context, r HistoryRequest) (*httpx.Response[[]HelloResponse], error) {
+	greetings, err := h.useCase.History(ctx.ReqContext(), r.Limit)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]HelloResponse, 0, len(greetings))
+	for _, greeting := range greetings {
+		items = append(items, HelloResponse{Message: greeting.Message})
+	}
+	ctx.Logger("hello").Event(logx.Event("hello.history"), "查询问候记录").
+		Int("count", len(items)).Info()
+	return httpx.OK(items), nil
 }

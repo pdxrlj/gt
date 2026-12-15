@@ -29,6 +29,7 @@ func TestGenerateProject(t *testing.T) {
 		".env.example",
 		"Dockerfile",
 		"air.toml",
+		"docker-compose.yml",
 		"internal/app/app.go",
 		"internal/config/config.go",
 		"config/app.base.yaml",
@@ -37,13 +38,27 @@ func TestGenerateProject(t *testing.T) {
 		"internal/domain/hello/service.go",
 		"internal/application/hello/usecase.go",
 		"internal/infrastructure/persistence/hello/memory.go",
+		"internal/infrastructure/persistence/hello/database.go",
 		"internal/interfaces/http/server.go",
 		"internal/interfaces/http/hello/dto.go",
 		"internal/interfaces/http/hello/handler.go",
 		"internal/interfaces/http/hello/handler_test.go",
 		"internal/framework/config/config.go",
+		"internal/framework/database/config.go",
+		"internal/framework/database/database.go",
+		"internal/framework/database/logger.go",
+		"internal/framework/database/mapping.go",
+		"internal/framework/database/model.go",
+		"internal/framework/database/query.go",
+		"internal/framework/database/record.go",
+		"internal/framework/database/relation.go",
+		"internal/framework/database/tx.go",
+		"internal/framework/trace/local.go",
+		"internal/framework/trace/otel.go",
+		"internal/framework/trace/trace.go",
 		"internal/framework/httpx/base.go",
 		"internal/framework/logx/logx.go",
+		"sql/init.sql",
 	}
 	for _, file := range files {
 		if _, err := os.Stat(filepath.Join(opts.Target, filepath.FromSlash(file))); err != nil {
@@ -61,12 +76,56 @@ func TestGenerateProject(t *testing.T) {
 	assertContains(t, filepath.Join(opts.Target, "internal", "config", "config.go"), `config:"name"`)
 	assertContains(t, filepath.Join(opts.Target, "internal", "interfaces", "http", "server.go"), "httpx.Health")
 	assertContains(t, filepath.Join(opts.Target, "internal", "interfaces", "http", "hello", "handler.go"), "httpx.ErrBadRequest")
+	assertContains(t, filepath.Join(opts.Target, "internal", "interfaces", "http", "hello", "handler.go"), "/hello/history")
+
+	// 数据库配置与使用：config 段、配置结构、app 组装、仓储实现、建表脚本。
+	assertContains(t, filepath.Join(opts.Target, "config", "app.base.yaml"), "mysql:")
+	assertContains(t, filepath.Join(opts.Target, "config", "app.base.yaml"), "maxConnLifeTime")
+	assertContains(t, filepath.Join(opts.Target, "internal", "config", "config.go"), `config:"database"`)
+	assertContains(t, filepath.Join(opts.Target, "internal", "app", "app.go"), "database.New")
+	assertContains(t, filepath.Join(opts.Target, "internal", "app", "app.go"), "go-sql-driver/mysql")
+	assertContains(t, filepath.Join(opts.Target, "internal", "infrastructure", "persistence", "hello", "database.go"), `Model("hello_greeting")`)
+	assertContains(t, filepath.Join(opts.Target, "sql", "init.sql"), "CREATE TABLE IF NOT EXISTS hello_greeting")
+	assertContains(t, filepath.Join(opts.Target, "README.md"), "## 数据库")
+	assertContains(t, filepath.Join(opts.Target, "README.md"), "db.Gorm()")
+	assertContains(t, filepath.Join(opts.Target, "README.md"), "HasMany")
+	assertContains(t, filepath.Join(opts.Target, "go.mod"), "gorm.io/gorm")
+	assertContains(t, filepath.Join(opts.Target, "internal", "framework", "database", "database.go"), "gorm.io/gorm")
+
+	// 链路追踪与统一启动：OpenTelemetry 依赖、trace 初始化、compose 与 Jaeger。
+	assertContains(t, filepath.Join(opts.Target, "go.mod"), "go.opentelemetry.io/otel")
+	assertContains(t, filepath.Join(opts.Target, "internal", "config", "config.go"), `config:"trace"`)
+	assertContains(t, filepath.Join(opts.Target, "internal", "app", "app.go"), "trace.Init")
+	assertContains(t, filepath.Join(opts.Target, "internal", "app", "app.go"), "trace.Shutdown")
+	assertContains(t, filepath.Join(opts.Target, "config", "app.base.yaml"), "mode: local")
+	assertContains(t, filepath.Join(opts.Target, ".env.example"), "TRACE_ENABLED")
+	assertContains(t, filepath.Join(opts.Target, "README.md"), "## 链路追踪")
+	assertContains(t, filepath.Join(opts.Target, "docker-compose.yml"), "jaegertracing/all-in-one")
+	assertContains(t, filepath.Join(opts.Target, "docker-compose.yml"), "TRACE_MODE")
+	assertContains(t, filepath.Join(opts.Target, "Makefile"), "docker compose up -d --build")
+
+	// 入口包固定为 cmd/app：Makefile/Dockerfile/air.toml/README 必须与之一致。
+	for _, file := range []string{"Makefile", "Dockerfile", "air.toml", "README.md"} {
+		content := readFile(t, filepath.Join(opts.Target, file))
+		if !strings.Contains(content, "./cmd/app") {
+			t.Errorf("%s 应使用 ./cmd/app 入口", file)
+		}
+		if strings.Contains(content, "./cmd/demo-api") || strings.Contains(content, "cmd/demo-api") {
+			t.Errorf("%s 仍指向不存在的 cmd/demo-api", file)
+		}
+	}
+	assertContains(t, filepath.Join(opts.Target, "air.toml"), "./.tmp/demo-api")
 
 	// 框架的 *_test.go 不应混入生成项目。
 	for _, file := range []string{
 		"internal/framework/httpx/base_test.go",
 		"internal/framework/logx/logx_test.go",
 		"internal/framework/config/config_test.go",
+		"internal/framework/database/database_test.go",
+		"internal/framework/database/config_test.go",
+		"internal/framework/database/gorm_test.go",
+		"internal/framework/database/relation_test.go",
+		"internal/framework/trace/trace_test.go",
 	} {
 		if _, err := os.Stat(filepath.Join(opts.Target, filepath.FromSlash(file))); err == nil {
 			t.Errorf("框架测试文件不应生成: %s", file)

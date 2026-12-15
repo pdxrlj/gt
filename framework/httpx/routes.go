@@ -226,12 +226,9 @@ func routeTableColor(w io.Writer) bool {
 	return isTerminalWriter(w)
 }
 
-// isTerminalWriter 与 logx 的判定保持一致：识别 Windows Terminal / VS Code /
-// ConEmu 等通过环境变量标记的终端，避免它们被误判为管道。
+// isTerminalWriter 与 logx 的判定保持一致：字符设备视为终端；重定向到普通文件
+// 时绝不着色（即使设置了 WT_SESSION 等变量）；管道包装的终端再参考环境变量。
 func isTerminalWriter(w io.Writer) bool {
-	if os.Getenv("WT_SESSION") != "" || os.Getenv("ANSICON") != "" || os.Getenv("ConEmuANSI") == "ON" {
-		return true
-	}
 	f, ok := w.(*os.File)
 	if !ok {
 		return false
@@ -240,5 +237,11 @@ func isTerminalWriter(w io.Writer) bool {
 	if err != nil {
 		return false
 	}
-	return info.Mode()&os.ModeCharDevice != 0
+	if info.Mode()&os.ModeCharDevice != 0 {
+		return true
+	}
+	if info.Mode().IsRegular() {
+		return false
+	}
+	return os.Getenv("WT_SESSION") != "" || os.Getenv("ANSICON") != "" || os.Getenv("ConEmuANSI") == "ON"
 }

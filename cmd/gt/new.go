@@ -38,4 +38,7 @@ func newProject(args []string) {
 		os.Exit(1)
 	}
 	fmt.Printf("项目 %s 已创建: %s\n", opts.Name, opts.Target)
+	if !opts.Tidy {
+		fmt.Println("提示: 已跳过 go mod tidy，首次构建前请进入项目目录执行 go mod tidy")
+	}
 }

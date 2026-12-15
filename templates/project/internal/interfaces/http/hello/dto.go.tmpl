@@ -8,3 +8,8 @@ type HelloRequest struct {
 type HelloResponse struct {
 	Message string `json:"message"`
 }
+
+// HistoryRequest 查询最近记录；limit 省略时默认 20，最大 100。
+type HistoryRequest struct {
+	Limit int `query:"limit" json:"limit" validate:"omitempty,min=1|limit最小为1,max=100|limit最多为100"`
+}
