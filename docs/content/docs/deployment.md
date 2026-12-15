@@ -3,7 +3,6 @@ title: 部署
 weight: 100
 ---
 
-# 部署
 生成项目自带 `Dockerfile`、`docker-compose.yml` 与对应的 Makefile 目标，开箱即可容器化运行，并可一条命令拉起应用与 Jaeger。
 
 ## Docker 镜像

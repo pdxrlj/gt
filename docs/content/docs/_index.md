@@ -1,6 +1,5 @@
 ---
 title: 文档
-layout: book
 weight: 1
 ---
 

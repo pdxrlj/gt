@@ -1,5 +1,0 @@
-{{- if .IsHome -}}
-  {{ .Site.Title }} · Go HTTP 项目脚手架与轻量框架
-{{- else -}}
-  {{ with partial "docs/title" . }}{{ . }} • {{ end }}{{ .Site.Title -}}
-{{- end -}}

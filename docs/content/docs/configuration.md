@@ -3,7 +3,6 @@ title: 配置
 weight: 40
 ---
 
-# 配置
 gt 的配置由 `internal/framework/config` 负责加载：按固定顺序读取多份 YAML 与环境变量，深度合并后按 `config` 标签解码到结构体。生成项目的 `internal/config/config.go` 已经封装好默认加载逻辑。
 
 ## 加载顺序与优先级

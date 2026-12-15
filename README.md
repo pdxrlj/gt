@@ -73,7 +73,7 @@ make example    # 运行特性总览 examples/tour
 make docs-serve # 本地预览文档站（http://127.0.0.1:1313/gt/）
 ```
 
-文档站基于 [Hugo](https://gohugo.io/) 与内嵌的 [hugo-book](https://github.com/alex-shpak/hugo-book) 主题，推送到 `master` 后由 GitHub Actions 自动发布到 GitHub Pages，详见 [docs/README.md](docs/README.md)。
+文档站基于 [Hugo](https://gohugo.io/) 与内嵌的 [Hextra](https://github.com/imfing/hextra) 主题，推送到 `master` 后由 GitHub Actions 自动发布到 GitHub Pages，详见 [docs/README.md](docs/README.md)。
 
 ## 文档导航
 

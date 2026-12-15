@@ -3,7 +3,6 @@ title: HTTP 框架
 weight: 50
 ---
 
-# HTTP 框架
 `internal/framework/httpx` 是对 [echo](https://echo.labstack.com/) 的泛型封装：路由注册、参数绑定、校验、统一响应、错误处理、请求日志与链路追踪都在 `wrap` 中一次完成，业务 Handler 只关心入参与返回值。
 
 ## 最小示例

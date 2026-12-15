@@ -3,7 +3,6 @@ title: 链路追踪
 weight: 80
 ---
 
-# 链路追踪
 框架内置 `internal/framework/trace`，**OpenTelemetry 是可选的**：
 
 - `enabled: false`（默认）：完全关闭，所有埋点为空操作，没有额外开销；

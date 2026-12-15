@@ -1,0 +1,71 @@
+baseURL: "https://pdxrlj.github.io/gt/"
+title: "gt"
+theme: "hextra"
+enableRobotsTXT: true
+hasCJKLanguage: true
+defaultContentLanguage: zh-cn
+disableKinds: ["taxonomy", "term"]
+
+languages:
+  zh-cn:
+    label: 简体中文
+    locale: zh-CN
+    weight: 1
+    title: gt
+
+menu:
+  main:
+    - name: 文档
+      pageRef: /docs
+      weight: 1
+    - name: 特性总览
+      pageRef: /docs/tour
+      weight: 2
+    - name: GitHub
+      url: https://github.com/pdxrlj/gt
+      weight: 3
+      params:
+        icon: github
+    - name: 搜索
+      weight: 4
+      params:
+        type: search
+        icon: search
+    - name: 切换主题
+      weight: 5
+      params:
+        type: theme-toggle
+
+params:
+  description: "gt —— 开箱即用的 Go HTTP 项目脚手架与轻量框架：分层架构、泛型路由、结构化日志、GORM 数据库、可选 OpenTelemetry 链路追踪。"
+  navbar:
+    displayTitle: true
+    displayLogo: true
+    logo:
+      path: images/logo.svg
+      width: 28
+      height: 28
+  search:
+    enable: true
+    flexsearch:
+      js: "js/flexsearch.bundle.min.js"
+  theme:
+    default: system
+    displayToggle: true
+  favicon:
+    path: favicon.svg
+  footer:
+    displayCopyright: false
+    displayPoweredBy: true
+  editURL:
+    enable: true
+    base: "https://github.com/pdxrlj/gt/edit/master/docs/content"
+  toc:
+    displayTags: false
+
+markup:
+  goldmark:
+    renderer:
+      unsafe: true
+  highlight:
+    noClasses: false

@@ -3,7 +3,6 @@ title: 数据库
 weight: 70
 ---
 
-# 数据库
 `internal/framework/database` 提供 GoFrame gdb 风格的数据库访问层：多分组配置、一行式 `link` 连接串、连接池、`debug` SQL 日志、`dryRun`、链式 `Model`、事务与关联预加载，底层由 GORM 执行。通过 `db.Gorm()` 还可以直接使用 GORM 的全部能力。
 
 > [!NOTE]
