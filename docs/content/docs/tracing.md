@@ -1,6 +1,6 @@
 ---
 title: 链路追踪
-weight: 80
+weight: 90
 ---
 
 框架内置 `internal/framework/trace`，**OpenTelemetry 是可选的**：
@@ -8,6 +8,70 @@ weight: 80
 - `enabled: false`（默认）：完全关闭，所有埋点为空操作，没有额外开销；
 - `mode: local`：使用框架内置轻量链路，不依赖 OpenTelemetry 与外部 Collector，Span 以 `trace.span` 事件写入日志，适合本地开发与轻量部署；
 - `mode: otel`：使用 OpenTelemetry SDK，通过 OTLP HTTP 导出到 Collector / Jaeger 等后端。
+
+## 快速启用
+
+### 方式一：local 模式（零依赖，只写日志）
+
+**1. 打开开关** —— 在 `.env` 中追加（或写在 `config/app.base.yaml` 的 `trace` 段）：
+
+```dotenv
+TRACE_ENABLED=true
+TRACE_MODE=local
+```
+
+**2. 启动并确认**：
+
+```bash
+make run
+```
+
+启动日志出现下面这行即开启成功：
+
+```text
+INFO  链路追踪已启用  module=app event=init mode=local service=demo endpoint=
+```
+
+**3. 发请求看日志**：
+
+```bash
+curl -s "http://localhost:8080/api/v1/hello?name=alice&token=secret123" \
+  -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+```
+
+请求日志、业务日志、SQL 日志都会带上同一个 `trace_id`，并输出 `event=trace.span` 的 Span 日志（详见[下方示例](#local-模式日志详解)）。
+
+### 方式二：otel 模式（导出到 Jaeger，看链路 UI）
+
+**1. 启动 Jaeger**（任选其一）：
+
+```bash
+make trace-up    # 只启动 Jaeger（docker compose up -d jaeger），配合本地 make run
+# 或者
+make up          # 一键启动 app + Jaeger，容器内自动注入 TRACE_ENABLED=true / TRACE_MODE=otel / TRACE_ENDPOINT=http://jaeger:4318
+```
+
+**2. 配置应用**（使用 `make trace-up` + 本地 `make run` 时）：
+
+```dotenv
+TRACE_ENABLED=true
+TRACE_MODE=otel
+TRACE_SERVICENAME=demo
+TRACE_ENDPOINT=http://127.0.0.1:4318
+```
+
+**3. 请求并查看链路**：
+
+```bash
+curl "http://localhost:8080/api/v1/hello?name=alice"
+```
+
+打开 <http://localhost:16686>，**Service** 选择 `demo`，点击 **Find Traces**，点开任意一条即可看到 `GET /api/v1/hello` → `hello.(*Handler).Hello` → `db.insert` 的 Span 树与耗时。
+
+> [!WARNING]
+> `TRACE_ENDPOINT` 取决于应用运行位置：本地 `make run` 用 `http://127.0.0.1:4318`；在 compose 容器内必须用服务名 `http://jaeger:4318`（容器里的 `127.0.0.1` 指向容器自身）。
+
+完整的数据库 + 链路追踪联动流程见 [完整示例：数据库 + 链路追踪]({{< relref "/docs/full-example" >}})。
 
 ## 配置
 
@@ -66,7 +130,7 @@ defer func() {
 - `logx` 自动把 `trace_id`、`span_id` 写入请求上下文，该请求的所有日志（请求日志、业务日志、SQL 日志）都会自动携带；
 - 手动调用 `trace.Start` 包裹的数据库操作会通过 `MarkInstrumented` 避免重复生成 DB Span。
 
-## local 模式示例
+## local 模式日志详解
 
 不接任何外部组件，只需打开开关：
 
@@ -186,6 +250,18 @@ span.SetAttr("query", trace.SanitizeQuery(rawQuery))
 ```
 
 默认脱敏字段：`password`、`passwd`、`pwd`、`secret`、`token`、`access_token`、`refresh_token`、`authorization`、`cookie`、`set-cookie`（按包含关系匹配，忽略大小写与 `_`、`-`），可通过 `redactKeys` 追加。脱敏后的值统一替换为 `[REDACTED]`。
+
+## 排查：链路没生效 / Jaeger 看不到
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| 启动日志没有 `链路追踪已启用` | 没读到 `trace` 配置：确认 `.env` 里 `TRACE_ENABLED=true`（或 YAML 中 `trace.enabled: true`），并重启服务 |
+| 只有 `trace_id` 字段，没有 `event=trace.span` 日志 | `mode=otel` 时 Span 导出到后端而不是写日志；想看日志请用 `mode=local` |
+| Jaeger 的 Service 列表里没有 `demo` | 确认 `serviceName`（环境变量 `TRACE_SERVICENAME`）与你在 Jaeger 里查找的一致；确认应用日志里 `endpoint=` 指向正确地址 |
+| 本地 `make run` 连不上 Jaeger | `TRACE_ENDPOINT` 用 `http://127.0.0.1:4318`，并确认 `make trace-up` 已启动且 `4318` 端口映射正常 |
+| compose 里 app 连不上 Jaeger | 容器内必须用服务名 `http://jaeger:4318`，不能用 `127.0.0.1` |
+| 刚请求完 Jaeger 里搜不到 | OTLP 是异步批量导出，稍等 1~2 秒再点 Find Traces；注意 Jaeger 右上角时间范围（默认 Last 1 Hour） |
+| 采样后链路变少 | `sampleRatio` 小于 1 时按比例采样；本地调试设为 `1.0` |
 
 ## 完全关闭
 

@@ -1,6 +1,6 @@
 ---
 title: 部署
-weight: 100
+weight: 110
 ---
 
 生成项目自带 `Dockerfile`、`docker-compose.yml` 与对应的 Makefile 目标，开箱即可容器化运行，并可一条命令拉起应用与 Jaeger。
@@ -78,6 +78,15 @@ make trace-down  # 停止 Jaeger
 
 > [!NOTE]
 > 不需要链路追踪时，把 compose 中 `app` 的 `TRACE_ENABLED` 改为 `"false"`，或设置 `TRACE_MODE: "local"` 并使用内置轻量模式，同时可以移除 `jaeger` 服务与 `depends_on`。
+
+## 在 compose 中接入数据库
+
+默认 compose 只包含 `app` 与 `jaeger`。要让容器里的应用连上数据库有两种做法：
+
+- **连宿主机上的 MySQL**：给 `app` 增加 `DATABASE_DEFAULT_*` 环境变量，并把 host 设为 `host.docker.internal`（容器内的 `127.0.0.1` 指向容器自身）；
+- **把 MySQL 也放进 compose**：新增 `mysql` 服务（`MYSQL_DATABASE` 自动建库、挂载 `./sql/init.sql` 到 `/docker-entrypoint-initdb.d/` 自动建表），`app` 的 `DATABASE_DEFAULT_HOST` 填服务名 `mysql`，并用 `depends_on` + `healthcheck` 等待数据库就绪。
+
+完整的 compose 片段与逐条命令见 [完整示例：数据库 + 链路追踪]({{< relref "/docs/full-example" >}}#第-6-步可选一条-compose-拉起-mysql--app--jaeger)。
 
 ## 生产环境建议
 

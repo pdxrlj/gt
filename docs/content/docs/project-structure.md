@@ -1,6 +1,6 @@
 ---
 title: 项目结构
-weight: 30
+weight: 40
 ---
 
 gt 生成的项目采用经典的四层结构，依赖方向单向收敛，框架代码全部内嵌在 `internal/framework/` 中，随项目一起版本管理。

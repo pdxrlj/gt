@@ -1,6 +1,6 @@
 ---
 title: 特性总览
-weight: 110
+weight: 120
 ---
 
 gt 仓库内置了一个单文件示例 [`examples/tour`](https://github.com/pdxrlj/gt/blob/master/examples/tour/main.go)，在一个进程里演示框架的全部能力，并自动发一轮请求做自检，全部通过以 0 退出。

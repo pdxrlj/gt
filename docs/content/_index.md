@@ -46,4 +46,4 @@ curl "http://localhost:8080/api/v1/hello?name=gt"
 # {"code":200,"data":{"message":"hello, gt"}}
 ```
 
-想了解更多？阅读[快速开始]({{< relref "/docs/getting-started" >}})或[项目结构]({{< relref "/docs/project-structure" >}})。
+想了解更多？阅读[快速开始]({{< relref "/docs/getting-started" >}})、[完整示例：数据库 + 链路追踪]({{< relref "/docs/full-example" >}})或[项目结构]({{< relref "/docs/project-structure" >}})。

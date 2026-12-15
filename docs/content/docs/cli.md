@@ -1,6 +1,6 @@
 ---
 title: 命令行
-weight: 20
+weight: 30
 ---
 
 `gt` 提供六个子命令，所有命令都支持 `gt help` 查看用法。

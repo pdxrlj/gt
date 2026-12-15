@@ -44,6 +44,64 @@ make trace-up              # 本地 gt dev 时只拉起 Jaeger
 make trace-down            # 停止 Jaeger
 ```
 
+## 快速跑通：MySQL + 链路追踪
+
+默认无需数据库即可运行（内存仓储）。想一次把数据库和链路追踪都跑起来，按下面四步做：
+
+**1. 启动 MySQL 并建表**
+
+```bash
+docker run -d --name gt-mysql -p 3306:3306 \
+  -e MYSQL_ROOT_PASSWORD=123456 -e MYSQL_DATABASE={{.Name}} mysql:8.4
+docker logs -f gt-mysql   # 等待 ready for connections，Ctrl+C 退出
+docker exec -i gt-mysql mysql -uroot -p123456 {{.Name}} < sql/init.sql
+```
+
+已有 MySQL 时：`mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS {{.Name}} DEFAULT CHARSET utf8mb4;"`，再 `mysql -u root -p {{.Name}} < sql/init.sql`。
+
+**2. 在 `.env` 里配置数据库与本地链路**
+
+`.env` 已在 `.gitignore` 中，优先级最高，无需修改 YAML：
+
+```dotenv
+APP_PORT=8080
+
+DATABASE_DEFAULT_TYPE=mysql
+DATABASE_DEFAULT_HOST=127.0.0.1
+DATABASE_DEFAULT_PORT=3306
+DATABASE_DEFAULT_USER=root
+DATABASE_DEFAULT_PASS=123456
+DATABASE_DEFAULT_NAME={{.Name}}
+DATABASE_DEFAULT_DEBUG=true
+
+TRACE_ENABLED=true
+TRACE_MODE=local
+```
+
+**3. 启动并验证**
+
+```bash
+make run
+# 期望日志：数据库连接成功 / 使用数据库仓储 / 链路追踪已启用
+curl "http://localhost:8080/api/v1/hello?name=alice&token=secret123" \
+  -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+curl "http://localhost:8080/api/v1/hello/history?limit=5"
+```
+
+日志会按同一个 `trace_id` 串联请求、SQL 与 `event=trace.span` 的 Span 日志，`token` 等敏感字段自动脱敏。
+
+**4. 用 Jaeger 看链路（可选）**
+
+```bash
+make trace-up    # 只启动 Jaeger（http://localhost:16686）
+# 把 .env 改为 TRACE_MODE=otel、TRACE_ENDPOINT=http://127.0.0.1:4318 后重启 make run
+# 打开 http://localhost:16686，Service 选 {{.Name}} 查看 Span 树
+```
+
+或 `make up` 一键启动 app + Jaeger（容器内使用 `TRACE_ENDPOINT=http://jaeger:4318`；连宿主机 MySQL 时把 `DATABASE_DEFAULT_HOST` 设为 `host.docker.internal`）。
+
+> 只想用内置轻量链路、不装 Jaeger：保留 `TRACE_MODE=local` 即可，Span 以 `trace.span` 日志输出；完全关闭则删除 `TRACE_*` 变量。
+
 ## 配置
 
 按以下顺序加载，后者覆盖前者：

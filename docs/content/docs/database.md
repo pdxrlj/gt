@@ -1,16 +1,101 @@
 ---
 title: 数据库
-weight: 70
+weight: 80
 ---
 
 `internal/framework/database` 提供 GoFrame gdb 风格的数据库访问层：多分组配置、一行式 `link` 连接串、连接池、`debug` SQL 日志、`dryRun`、链式 `Model`、事务与关联预加载，底层由 GORM 执行。通过 `db.Gorm()` 还可以直接使用 GORM 的全部能力。
 
+## 快速启用（3 步）
+
 > [!NOTE]
-> 默认配置下 `database` 段是注释状态，此时服务使用内存仓储，无需数据库即可运行。启用方式：取消 `config/app.base.yaml` 中 `database` 段的注释并填写连接信息，然后执行建表脚本：
->
-> ```bash
-> mysql -u root -p demo < sql/init.sql
-> ```
+> 默认配置下 `database` 段是注释状态，服务使用内存仓储，无需数据库即可运行（重启后数据清空）。下面的步骤把它切换到数据库仓储。
+
+### 1. 启动数据库并建表
+
+用 Docker 启动一个 MySQL（`MYSQL_DATABASE` 会自动创建 `demo` 库）：
+
+```bash
+docker run -d --name gt-mysql \
+  -p 3306:3306 \
+  -e MYSQL_ROOT_PASSWORD=123456 \
+  -e MYSQL_DATABASE=demo \
+  mysql:8.4
+```
+
+等容器就绪（日志出现 `ready for connections`）后导入项目自带的建表脚本：
+
+```bash
+docker exec -i gt-mysql mysql -uroot -p123456 demo < sql/init.sql
+```
+
+已有 MySQL 时直接执行：
+
+```bash
+mysql -h 127.0.0.1 -P 3306 -u root -p -e "CREATE DATABASE IF NOT EXISTS demo DEFAULT CHARSET utf8mb4;"
+mysql -h 127.0.0.1 -P 3306 -u root -p demo < sql/init.sql
+```
+
+> [!TIP]
+> `sql/init.sql` 只创建示例表 `hello_greeting`；若配置了 `database.default.prefix`，需要同步给表名加前缀。不想装 MySQL 时可用内置的纯 Go SQLite（`type: sqlite`、`name: demo.db`，无需 CGO），自行建同结构表即可。
+
+### 2. 配置连接
+
+两种方式任选其一；`.env` 优先级最高，且不需要修改 YAML。
+
+**方式 A：`.env`（推荐本地开发，文件已在 `.gitignore` 中）**
+
+```dotenv
+DATABASE_DEFAULT_TYPE=mysql
+DATABASE_DEFAULT_HOST=127.0.0.1
+DATABASE_DEFAULT_PORT=3306
+DATABASE_DEFAULT_USER=root
+DATABASE_DEFAULT_PASS=123456
+DATABASE_DEFAULT_NAME=demo
+DATABASE_DEFAULT_DEBUG=true
+```
+
+**方式 B：YAML** —— 取消 `config/app.base.yaml` 中 `database` 段的注释，或新建 `config/app.local.yaml` 只写这一段：
+
+```yaml
+database:
+  default:
+    type: mysql
+    host: 127.0.0.1
+    port: 3306
+    user: root
+    pass: ${DB_PASS:123456}
+    name: demo
+    charset: utf8mb4
+    debug: true
+```
+
+### 3. 启动并确认生效
+
+```bash
+make run
+```
+
+启动日志依次出现下面两行，说明已经连上数据库并切换到数据库仓储：
+
+```text
+INFO  数据库连接成功  module=database event=database.connect group=default driver=mysql target=127.0.0.1:3306/demo
+INFO  使用数据库仓储  module=app event=init group=default driver=mysql
+```
+
+随后验证接口：
+
+```bash
+curl "http://localhost:8080/api/v1/hello?name=alice"
+curl "http://localhost:8080/api/v1/hello/history?limit=5"
+# {"code":200,"data":[{"message":"hello, alice"}]}
+```
+
+`debug: true` 时日志会输出 `event=database.sql` 的 SQL 记录（自动带当前请求的 `request_id` / `trace_id`）。重启服务后再次查询 `history`，数据仍在，说明确实落到了数据库。
+
+> [!WARNING]
+> 启动日志若出现 `数据库初始化失败 ... 连接失败`，服务会直接退出：请检查 MySQL 是否已启动、host/port/user/pass/name 是否正确。日志显示 `未配置数据库，使用内存仓储` 则说明没有读到任何 `database` 配置（检查 `.env` 位置与变量名，或 YAML 段是否已取消注释）。
+
+完整的多组件联动（MySQL + 数据库仓储 + local / Jaeger 链路追踪）见 [完整示例：数据库 + 链路追踪]({{< relref "/docs/full-example" >}})。
 
 ## 驱动支持
 

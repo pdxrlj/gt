@@ -1,6 +1,6 @@
 ---
 title: 日志
-weight: 60
+weight: 70
 ---
 
 `internal/framework/logx` 在标准库 `log/slog` 之上提供统一的事件日志规范：每条日志都必须带 `module`（模块名）与 `event`（事件名），错误统一写入 `err` 字段，调用位置自动写入 `caller`，请求上下文中的 `request_id`、`trace_id` 等字段自动继承。

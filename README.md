@@ -78,6 +78,7 @@ make docs-serve # 本地预览文档站（http://127.0.0.1:1313/gt/）
 ## 文档导航
 
 - [快速开始](https://pdxrlj.github.io/gt/docs/getting-started/)
+- [完整示例：数据库 + 链路追踪](https://pdxrlj.github.io/gt/docs/full-example/)
 - [命令行](https://pdxrlj.github.io/gt/docs/cli/)
 - [项目结构](https://pdxrlj.github.io/gt/docs/project-structure/)
 - [配置](https://pdxrlj.github.io/gt/docs/configuration/)

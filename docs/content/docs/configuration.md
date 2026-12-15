@@ -1,6 +1,6 @@
 ---
 title: 配置
-weight: 40
+weight: 50
 ---
 
 gt 的配置由 `internal/framework/config` 负责加载：按固定顺序读取多份 YAML 与环境变量，深度合并后按 `config` 标签解码到结构体。生成项目的 `internal/config/config.go` 已经封装好默认加载逻辑。
@@ -117,7 +117,7 @@ database:
 - `sqlite` 的 `name` 为文件路径或 `:memory:`；
 - 不配置 `database` 段时服务使用内存仓储，无需数据库即可运行。
 
-完整字段与用法见 [数据库]({{< relref "/docs/database" >}})。
+想从零把数据库跑起来（启动 MySQL、建表、验证生效），见 [数据库 · 快速启用]({{< relref "/docs/database" >}}#快速启用3-步) 与 [完整示例]({{< relref "/docs/full-example" >}})。完整字段与用法见 [数据库]({{< relref "/docs/database" >}})。
 
 ## 链路追踪配置
 
@@ -134,7 +134,7 @@ trace:
   redactKeys: []               # 追加需要脱敏的字段名
 ```
 
-常用环境变量：`TRACE_ENABLED`、`TRACE_MODE`、`TRACE_SERVICENAME`、`TRACE_ENDPOINT`、`TRACE_SAMPLERATIO`、`TRACE_RECORDREQUEST`。完整说明见 [链路追踪]({{< relref "/docs/tracing" >}})。
+常用环境变量：`TRACE_ENABLED`、`TRACE_MODE`、`TRACE_SERVICENAME`、`TRACE_ENDPOINT`、`TRACE_SAMPLERATIO`、`TRACE_RECORDREQUEST`。开启步骤与 Jaeger 用法见 [链路追踪 · 快速启用]({{< relref "/docs/tracing" >}}#快速启用)，完整说明见 [链路追踪]({{< relref "/docs/tracing" >}})。
 
 ## .env 示例
 

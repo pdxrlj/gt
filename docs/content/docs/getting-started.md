@@ -120,9 +120,19 @@ curl "http://localhost:8080/api/v1/hello"
 curl "http://localhost:8080/api/v1/hello/history?limit=5"
 ```
 
+## 接着往下：接入数据库与链路追踪
+
+到这里项目已经跑起来了。接下来最常见的是两件事：
+
+- **接数据库**：启动 MySQL → 导入 `sql/init.sql` → 在 `.env` 里填 `DATABASE_DEFAULT_*`（或取消 `config/app.base.yaml` 中 `database` 段注释）→ 重启后日志出现 `使用数据库仓储`；
+- **开链路追踪**：在 `.env` 里设 `TRACE_ENABLED=true`、`TRACE_MODE=local` 即可零依赖使用；要 Jaeger 链路 UI 则用 `make trace-up` / `make up` 并设 `TRACE_MODE=otel`。
+
+这两件事的每一步（含命令、配置、期望输出与排查）都写在 [完整示例：数据库 + 链路追踪]({{< relref "/docs/full-example" >}}) 里，按顺序复制命令即可跑通。
+
 ## 下一步
 
-- 想把数据落到数据库：[配置数据库]({{< relref "/docs/configuration" >}}#数据库配置) 与 [数据库章节]({{< relref "/docs/database" >}})
+- 想按步骤把数据库和链路追踪都接上：[完整示例：数据库 + 链路追踪]({{< relref "/docs/full-example" >}})
+- 想深入数据库用法：[数据库]({{< relref "/docs/database" >}}) 与 [配置]({{< relref "/docs/configuration" >}})
+- 想了解链路追踪细节：[链路追踪]({{< relref "/docs/tracing" >}})
 - 想看完整框架能力：`go run ./examples/tour`（说明见 [特性总览]({{< relref "/docs/tour" >}})）
-- 想接入链路追踪：在配置中打开 `trace.enabled`，详见 [链路追踪]({{< relref "/docs/tracing" >}})
 - 想部署到服务器：[部署]({{< relref "/docs/deployment" >}})
